@@ -19,6 +19,8 @@ function createApp({
   const app = express();
 
   app.disable('x-powered-by');
+  // Di belakang reverse proxy (Apache/Nginx) di mesin yang sama: pakai IP asli dari X-Forwarded-For.
+  app.set('trust proxy', 'loopback');
   app.use(express.json({ limit: '50kb' }));
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
