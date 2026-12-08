@@ -1,0 +1,53 @@
+# ============================================================================
+#  SiPadel — salin menjadi .htaccess di document root subdomain.
+#
+#  Halaman (HTML/CSS/JS) dilayani Apache langsung dari document root;
+#  salinannya disinkronkan dari ~/sipadel-app/public oleh ~/sipadel-runner.sh.
+#  /api/* diteruskan ke proses Node (127.0.0.1:3577) lewat api.php, karena
+#  proxy mod_rewrite [P] ditolak (403) di hosting ini.
+#  Basis data ada di ~/sipadel-data, di luar jangkauan HTTP.
+# ============================================================================
+
+DirectoryIndex index.html
+Options -Indexes -MultiViews
+ErrorDocument 404 /404.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteCond %{REQUEST_URI} !^/\.well-known/ [NC]
+  RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+  RewriteRule ^\.well-known/ - [L]
+
+  # Teruskan header Authorization ke PHP (token admin).
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # API -> gerbang PHP -> Node.
+  RewriteRule ^api/(.*)$ api.php?__p=$1 [QSA,L]
+  RewriteRule ^api/?$ api.php?__p= [QSA,L]
+
+  # URL bersih: /jadwal -> jadwal.html
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{DOCUMENT_ROOT}/$1.html -f
+  RewriteRule ^([A-Za-z0-9\-]+)/?$ $1.html [L]
+</IfModule>
+
+<FilesMatch "^(php\.ini|\.user\.ini)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set X-Content-Type-Options "nosniff"
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+<IfModule pagespeed_module>
+  ModPagespeed off
+</IfModule>
