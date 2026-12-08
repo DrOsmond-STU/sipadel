@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jadwal Lapangan — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero">
+  <div class="container">
+    <span class="eyebrow">Jadwal Real-time</span>
+    <h1>Jadwal Booking Lapangan</h1>
+    <p>Lihat slot kosong setiap lapangan dan ketersediaan pelatih per cabang. Klik slot hijau untuk langsung booking.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container">
+    <div class="chips" id="branches" style="margin-bottom:1.25rem"></div>
+    <div class="date-strip" id="dates"></div>
+    <div class="toolbar">
+      <div class="field"><label for="date">Atau pilih tanggal</label><input type="date" id="date"></div>
+      <div id="occ" class="muted small" style="padding-bottom:.6rem"></div>
+    </div>
+
+    <h2 style="font-size:1.3rem">🎾 Lapangan</h2>
+    <div class="legend">
+      <span><i style="background:var(--ok-50);border:1px solid var(--ok)"></i>Tersedia (klik untuk booking)</span>
+      <span><i style="background:#fee2e2"></i>Sudah dibooking</span>
+      <span><i style="background:#e2e8f0"></i>Sudah lewat</span>
+      <span style="color:var(--warn);font-weight:700">● Jam peak</span>
+    </div>
+    <div class="sched-wrap" id="courts"></div>
+
+    <h2 style="font-size:1.3rem;margin-top:2.5rem">🧑‍🏫 Ketersediaan Pelatih</h2>
+    <div class="legend">
+      <span><i style="background:var(--ok-50);border:1px solid var(--ok)"></i>Tersedia</span>
+      <span><i style="background:#fee2e2"></i>Sedang melatih</span>
+      <span><i style="background:#f8fafc;border:1px solid var(--line)"></i>Tidak bertugas</span>
+    </div>
+    <div class="sched-wrap" id="coaches"></div>
+  </div>
+</main>
+<script src="/js/common.js"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh, fmtDate, addDays, DAYS_SHORT } = SP;
+  const cfg = await SP.getConfig();
+  const branches = await api('/branches');
+  let branch = SP.qs('c') && branches.some((b) => b.slug === SP.qs('c')) ? SP.qs('c') : branches[0].slug;
+  let date = SP.qs('date') || cfg.today;
+  const dateInput = document.getElementById('date');
+  dateInput.min = cfg.today;
+  dateInput.max = addDays(cfg.today, cfg.booking_window_days);
+
+  function renderBranches() {
+    document.getElementById('branches').innerHTML = branches.map((b) =>
+      `<button class="chip ${b.slug === branch ? 'active' : ''}" data-slug="${esc(b.slug)}">${esc(b.name)}</button>`).join('');
+  }
+  function renderDates() {
+    const days = [];
+    for (let i = 0; i < 14; i++) days.push(addDays(cfg.today, i));
+    document.getElementById('dates').innerHTML = days.map((d) => {
+      const dt = new Date(d + 'T00:00:00Z');
+      return `<button data-date="${d}" class="${d === date ? 'active' : ''}"><small>${d === cfg.today ? 'Hari ini' : DAYS_SHORT[dt.getUTCDay()]}</small><b>${dt.getUTCDate()}</b></button>`;
+    }).join('');
+    dateInput.value = date;
+  }
+
+  async function load() {
+    renderBranches(); renderDates();
+    history.replaceState(null, '', `?c=${branch}&date=${date}`);
+    const courtsEl = document.getElementById('courts');
+    const coachesEl = document.getElementById('coaches');
+    courtsEl.innerHTML = SP.loadingHtml();
+    coachesEl.innerHTML = '';
+    try {
+      const s = await api(`/branches/${branch}/schedule?date=${date}`);
+      document.getElementById('occ').innerHTML = `<b>${esc(s.branch.name)}</b> · ${fmtDate(date)} · keterisian lapangan <b>${s.occupancy}%</b>`;
+      const peakOf = (h) => s.courts[0]?.slots.find((x) => x.hour === h)?.peak;
+      const head = `<thead><tr><th class="rowhead">Lapangan</th>${s.hours.map((h) => `<th class="${peakOf(h) ? 'peak' : ''}">${hh(h)}</th>`).join('')}</tr></thead>`;
+      courtsEl.innerHTML = `<table class="sched">${head}<tbody>${s.courts.map((c) => `
+        <tr><th class="rowhead">${esc(c.name)}<small>${c.type === 'indoor' ? 'Indoor' : 'Outdoor'} · ${rupiah(c.price_per_hour)}–${rupiah(c.peak_price_per_hour)}</small></th>
+        ${c.slots.map((sl) => {
+          if (sl.status === 'available') {
+            return `<td><a class="slot available" title="${esc(c.name)} ${hh(sl.hour)} — ${rupiah(sl.price)}" href="/booking?c=${branch}&date=${date}&start=${sl.hour}&court=${c.id}">${Math.round(sl.price / 1000)}rb</a></td>`;
+          }
+          return `<td><span class="slot ${sl.status}">${sl.status === 'booked' ? 'Terisi' : '–'}</span></td>`;
+        }).join('')}</tr>`).join('')}</tbody></table>`;
+
+      coachesEl.innerHTML = `<table class="sched"><thead><tr><th class="rowhead">Pelatih</th>${s.hours.map((h) => `<th>${hh(h)}</th>`).join('')}</tr></thead><tbody>${s.coaches.map((c) => `
+        <tr><th class="rowhead">${esc(c.name)}<small>${esc(c.level)} · ${rupiah(c.price_per_hour)}/jam</small></th>
+        ${c.slots.map((sl) => sl.status === 'available'
+          ? `<td><a class="slot available" href="/booking?c=${branch}&date=${date}&start=${sl.hour}&coach=${c.id}">✓</a></td>`
+          : `<td><span class="slot ${sl.status}">${sl.status === 'booked' ? 'Melatih' : sl.status === 'off' ? 'Off' : '–'}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    } catch (err) {
+      courtsEl.innerHTML = SP.errorHtml(err);
+    }
+  }
+
+  document.getElementById('branches').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-slug]'); if (!b) return;
+    branch = b.dataset.slug; load();
+  });
+  document.getElementById('dates').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-date]'); if (!b) return;
+    date = b.dataset.date; load();
+  });
+  dateInput.addEventListener('change', () => { if (dateInput.value) { date = dateInput.value; load(); } });
+  load();
+  setInterval(() => { if (!document.hidden) load(); }, 60000);
+})();
+</script>
+</body>
+</html>

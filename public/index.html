@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SiPadel — Sistem Informasi Padel | Booking Lapangan Padel Online</title>
+  <meta name="description" content="Booking lapangan padel online, cek jadwal tiap cabang, sewa raket & peralatan, dan pesan pelatih pendamping di SiPadel.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="container grid">
+    <div>
+      <span class="pill">🎾 Olahraga raket dengan pertumbuhan tercepat di dunia</span>
+      <h1>Main Padel Jadi <span>Lebih Mudah</span>, Kapan Saja.</h1>
+      <p class="lead">Cek jadwal lapangan real-time di setiap cabang, booking dalam hitungan menit, sewa raket & sepatu, hingga pesan pelatih pendamping — semua di SiPadel.</p>
+      <div class="cta">
+        <a href="/booking" class="btn btn-accent btn-lg">Booking Lapangan</a>
+        <a href="/jadwal" class="btn btn-ghost btn-lg">Lihat Jadwal</a>
+      </div>
+      <div class="stats">
+        <div><b id="stat-branch">–</b><span>Cabang</span></div>
+        <div><b id="stat-court">–</b><span>Lapangan</span></div>
+        <div><b id="stat-coach">–</b><span>Pelatih profesional</span></div>
+        <div><b id="stat-price">–</b><span>Harga mulai / jam</span></div>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <!-- Ilustrasi lapangan padel (tampak atas) -->
+      <svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+        <rect x="4" y="4" width="392" height="212" rx="10" fill="#1e7fd0" stroke="#e2f3ff" stroke-width="5"/>
+        <rect x="14" y="14" width="372" height="192" rx="4" fill="#1767b0"/>
+        <line x1="200" y1="14" x2="200" y2="206" stroke="#fff" stroke-width="4" stroke-dasharray="6 4"/>
+        <line x1="70" y1="14" x2="70" y2="206" stroke="#fff" stroke-width="3"/>
+        <line x1="330" y1="14" x2="330" y2="206" stroke="#fff" stroke-width="3"/>
+        <line x1="70" y1="110" x2="330" y2="110" stroke="#fff" stroke-width="3"/>
+        <rect x="4" y="4" width="60" height="212" fill="#fff" opacity=".08"/>
+        <rect x="336" y="4" width="60" height="212" fill="#fff" opacity=".08"/>
+        <circle cx="262" cy="70" r="9" fill="#c8f031"/>
+        <path d="M256 66 q6 4 12 0" stroke="#fff" stroke-width="1.6" fill="none"/>
+        <g transform="translate(110 132) rotate(-25)"><ellipse cx="0" cy="0" rx="20" ry="24" fill="#0f172a"/><ellipse cx="0" cy="0" rx="15" ry="19" fill="#c8f031"/><rect x="-4" y="22" width="8" height="26" rx="3" fill="#0f172a"/></g>
+        <g transform="translate(300 150) rotate(20)"><ellipse cx="0" cy="0" rx="20" ry="24" fill="#0f172a"/><ellipse cx="0" cy="0" rx="15" ry="19" fill="#fff"/><rect x="-4" y="22" width="8" height="26" rx="3" fill="#0f172a"/></g>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- TENTANG PADEL -->
+<section id="tentang">
+  <div class="container about-grid">
+    <div>
+      <span class="eyebrow">Tentang Padel</span>
+      <h2>Apa itu padel?</h2>
+      <p>Padel adalah olahraga raket yang memadukan unsur <b>tenis</b> dan <b>squash</b>. Dimainkan <b>berpasangan (2 lawan 2)</b> di lapangan berukuran 20 × 10 meter yang dikelilingi dinding kaca dan pagar besi. Bola boleh memantul ke dinding — itulah yang membuat reli menjadi panjang dan seru.</p>
+      <p>Raketnya padat tanpa senar, servis dilakukan dari bawah, dan sistem skornya sama seperti tenis (15–30–40–game). Mudah dipelajari dalam satu sesi, tapi tetap menantang untuk dikuasai — karena itulah padel cepat populer di Indonesia.</p>
+      <a href="/pelatih" class="btn btn-primary">Belajar bersama pelatih</a>
+    </div>
+    <div class="facts">
+      <div class="fact"><b>2 vs 2</b><span>Selalu dimainkan ganda — seru dan sosial</span></div>
+      <div class="fact"><b>20 × 10 m</b><span>Ukuran lapangan, sepertiga lapangan tenis</span></div>
+      <div class="fact"><b>Dinding Kaca</b><span>Bola boleh memantul ke dinding seperti squash</span></div>
+      <div class="fact"><b>Servis Bawah</b><span>Dipukul di bawah pinggang, ramah pemula</span></div>
+      <div class="fact"><b>15-30-40</b><span>Sistem poin sama dengan tenis</span></div>
+      <div class="fact"><b>60–90 menit</b><span>Durasi main ideal per sesi</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- LAYANAN -->
+<section class="alt-bg">
+  <div class="container">
+    <div class="section-head center center">
+      <span class="eyebrow">Layanan Kami</span>
+      <h2>Semua kebutuhan padel dalam satu aplikasi</h2>
+      <p class="muted">Dari cari jadwal kosong sampai makan setelah main, SiPadel mengurus semuanya.</p>
+    </div>
+    <div class="grid-3">
+      <a href="/cabang" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">📍</div><h3>Info Cabang & Fasilitas</h3><p>Lokasi, jam buka, lapangan indoor/outdoor, ruang ganti, parkir, musala dan fasilitas lainnya.</p></a>
+      <a href="/jadwal" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🗓️</div><h3>Jadwal Real-time</h3><p>Lihat slot kosong setiap lapangan per cabang per jam, langsung dari sistem booking.</p></a>
+      <a href="/booking" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">✅</div><h3>Booking Lapangan Online</h3><p>Pilih cabang, tanggal, jam dan lapangan. Dapat kode booking instan, tanpa double booking.</p></a>
+      <a href="/peralatan" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🏓</div><h3>Sewa Peralatan</h3><p>Raket standar & premium, bola, sepatu, handuk — stok dicek otomatis sesuai jam main.</p></a>
+      <a href="/pelatih" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🧑‍🏫</div><h3>Pelatih Pendamping</h3><p>Pelatih bersertifikat untuk pemula hingga persiapan turnamen, lengkap dengan jadwal kerja.</p></a>
+      <a href="/cabang" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🍽️</div><h3>Restoran & Kafe</h3><p>Setiap cabang punya restoran dengan menu sehat, kopi, dan makanan khas daerah.</p></a>
+    </div>
+  </div>
+</section>
+
+<!-- CABANG -->
+<section>
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">Cabang SiPadel</span>
+      <h2>Temukan lapangan terdekat</h2>
+    </div>
+    <div class="grid-3" id="branch-list"></div>
+  </div>
+</section>
+
+<!-- CARA BOOKING -->
+<section class="alt-bg">
+  <div class="container">
+    <div class="section-head center">
+      <span class="eyebrow">Cara Booking</span>
+      <h2>Booking dalam 4 langkah</h2>
+    </div>
+    <div class="steps">
+      <div class="card step"><h3>Pilih cabang & waktu</h3><p>Tentukan cabang, tanggal, jam mulai dan durasi bermain.</p></div>
+      <div class="card step"><h3>Pilih lapangan</h3><p>Hanya lapangan yang benar-benar kosong yang bisa dipilih.</p></div>
+      <div class="card step"><h3>Tambah alat & pelatih</h3><p>Opsional: sewa raket, sepatu, bola, atau pelatih pendamping.</p></div>
+      <div class="card step"><h3>Bayar & main!</h3><p>Selesaikan pembayaran sebelum batas waktu, tunjukkan kode booking di kasir.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section id="faq">
+  <div class="container" style="max-width:820px">
+    <div class="section-head center">
+      <span class="eyebrow">FAQ</span>
+      <h2>Pertanyaan yang sering diajukan</h2>
+    </div>
+    <div class="faq" id="faq-list">
+      <details><summary>Saya belum pernah main padel, apakah bisa langsung booking?</summary><p>Tentu! Kami sarankan menambahkan pelatih pendamping di sesi pertama dan menyewa raket standar. Dalam 1 jam Anda sudah bisa reli.</p></details>
+      <details><summary>Berapa orang dalam satu lapangan?</summary><p>Idealnya 4 orang (2 lawan 2). Harga sewa lapangan dihitung per lapangan per jam, bukan per orang.</p></details>
+      <details><summary>Apa bedanya harga normal dan harga peak?</summary><p id="faq-peak">Harga peak berlaku Senin–Jumat mulai pukul 17.00 serta sepanjang hari Sabtu & Minggu.</p></details>
+      <details><summary>Berapa lama batas waktu pembayaran?</summary><p id="faq-hold">Booking yang belum dibayar akan otomatis dibatalkan setelah 30 menit agar slot bisa dipakai orang lain.</p></details>
+      <details><summary>Bagaimana jika saya ingin membatalkan booking?</summary><p id="faq-cancel">Buka menu Cek Booking. Booking yang belum dibayar bisa dibatalkan kapan saja; yang sudah dibayar dapat dibatalkan maksimal 24 jam sebelum jadwal main.</p></details>
+      <details><summary>Apakah harus membawa raket sendiri?</summary><p>Tidak wajib. Anda bisa menyewa raket, bola, sepatu, dan handuk saat booking atau langsung di cabang selama stok tersedia.</p></details>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="container">
+    <div class="cta-band">
+      <div><h2>Siap ke lapangan?</h2><p>Cek slot kosong hari ini dan amankan lapanganmu sekarang.</p></div>
+      <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+        <a href="/booking" class="btn btn-accent btn-lg">Booking Sekarang</a>
+        <a href="/cek-booking" class="btn btn-ghost btn-lg">Cek Booking</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="/js/common.js"></script>
+<script src="/js/branch-card.js"></script>
+<script>
+(async function () {
+  const { api, getConfig, rupiah, hh } = SP;
+  const list = document.getElementById('branch-list');
+  list.innerHTML = SP.loadingHtml();
+  try {
+    const [branches, coaches, cfg] = await Promise.all([api('/branches'), api('/coaches'), getConfig()]);
+    document.getElementById('stat-branch').textContent = branches.length;
+    document.getElementById('stat-court').textContent = branches.reduce((s, b) => s + b.court_count, 0);
+    document.getElementById('stat-coach').textContent = coaches.length;
+    const minPrice = Math.min(...branches.map((b) => b.min_price));
+    document.getElementById('stat-price').textContent = Math.round(minPrice / 1000) + 'rb';
+    list.innerHTML = branches.map(SP.branchCard).join('');
+    document.getElementById('faq-peak').textContent = `Harga peak berlaku Senin–Jumat mulai pukul ${hh(cfg.peak_start_hour)} serta sepanjang hari Sabtu & Minggu. Harga normal berlaku di luar jam tersebut.`;
+    document.getElementById('faq-hold').textContent = `Booking yang belum dibayar otomatis kedaluwarsa setelah ${cfg.hold_minutes} menit agar slot bisa dipakai pemain lain.`;
+    document.getElementById('faq-cancel').textContent = `Buka menu Cek Booking. Booking yang belum dibayar bisa dibatalkan kapan saja; yang sudah dibayar dapat dibatalkan maksimal ${cfg.cancel_min_hours} jam sebelum jadwal main.`;
+  } catch (err) {
+    list.innerHTML = SP.errorHtml(err);
+  }
+})();
+</script>
+</body>
+</html>

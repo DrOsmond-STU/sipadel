@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Booking Lapangan — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero no-print">
+  <div class="container">
+    <span class="eyebrow">Booking Online</span>
+    <h1>Booking Lapangan Padel</h1>
+    <p>Pilih cabang dan waktu, pilih lapangan yang kosong, lalu tambahkan pelatih atau sewa peralatan bila perlu.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container">
+    <div id="result" class="hidden" style="max-width:760px;margin:0 auto"></div>
+
+    <form id="form" class="booking-layout" novalidate>
+      <div>
+        <!-- 1. Cabang & waktu -->
+        <div class="card booking-step">
+          <h3><span class="num">1</span> Cabang & Waktu</h3>
+          <div class="field"><label>Cabang</label><div class="chips" id="branch-chips"></div></div>
+          <div class="row">
+            <div class="field"><label for="date">Tanggal main</label><input type="date" id="date" required></div>
+            <div class="field"><label for="start">Jam mulai</label><select id="start"></select></div>
+            <div class="field"><label for="duration">Durasi</label><select id="duration"></select></div>
+          </div>
+          <div class="hint" id="time-hint"></div>
+        </div>
+
+        <!-- 2. Lapangan -->
+        <div class="card booking-step">
+          <h3><span class="num">2</span> Pilih Lapangan</h3>
+          <div class="optcards" id="courts"></div>
+          <label style="display:flex;gap:.5rem;align-items:center;margin-top:1rem;font-weight:500">
+            <input type="checkbox" id="no-court" style="width:auto"> Saya hanya ingin sewa pelatih / peralatan (lapangan sudah dibooking)
+          </label>
+          <div class="field hidden" id="related-wrap" style="margin-top:.75rem">
+            <label for="related">Kode booking lapangan terkait (opsional)</label>
+            <input id="related" placeholder="mis. SP261210ABCDE" maxlength="20">
+          </div>
+        </div>
+
+        <!-- 3. Pelatih -->
+        <div class="card booking-step">
+          <h3><span class="num">3</span> Pelatih Pendamping <span class="tag">opsional</span></h3>
+          <div class="optcards" id="coaches"></div>
+        </div>
+
+        <!-- 4. Peralatan -->
+        <div class="card booking-step">
+          <h3><span class="num">4</span> Sewa Peralatan <span class="tag">opsional</span></h3>
+          <p class="small muted" style="margin:0">Harga per sesi booking. Stok yang ditampilkan sudah memperhitungkan sewa pemain lain di jam yang sama.</p>
+          <div id="equipment"></div>
+        </div>
+
+        <!-- 5. Data pemesan -->
+        <div class="card booking-step">
+          <h3><span class="num">5</span> Data Pemesan</h3>
+          <div class="row">
+            <div class="field"><label for="name">Nama lengkap *</label><input id="name" autocomplete="name" required maxlength="80"></div>
+            <div class="field"><label for="phone">No. HP / WhatsApp *</label><input id="phone" type="tel" autocomplete="tel" placeholder="08xxxxxxxxxx" required></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email"></div>
+            <div class="field"><label for="players">Jumlah pemain</label>
+              <select id="players"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+          </div>
+          <div class="field"><label for="notes">Catatan</label><textarea id="notes" maxlength="500" placeholder="mis. butuh bola baru, pemula semua, dll."></textarea></div>
+        </div>
+      </div>
+
+      <!-- Ringkasan -->
+      <aside>
+        <div class="card summary">
+          <h3>Ringkasan Booking</h3>
+          <div id="summary-info" class="small muted" style="margin-bottom:.75rem"></div>
+          <div id="summary-lines"><p class="muted small">Pilih lapangan, pelatih, atau peralatan.</p></div>
+          <div id="form-error"></div>
+          <button class="btn btn-primary btn-block btn-lg" id="submit" type="submit" disabled>Konfirmasi Booking</button>
+          <p class="hint center" id="hold-hint"></p>
+        </div>
+      </aside>
+    </form>
+  </div>
+</main>
+<script src="/js/common.js"></script>
+<script src="/js/receipt.js"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh, fmtDate, addDays } = SP;
+  const $ = (id) => document.getElementById(id);
+  const cfg = await SP.getConfig();
+  const branches = await api('/branches');
+
+  const state = {
+    branch: branches.some((b) => b.slug === SP.qs('c')) ? SP.qs('c') : branches[0].slug,
+    date: SP.qs('date') || cfg.today,
+    start: SP.qs('start') ? Number(SP.qs('start')) : null,
+    duration: 1,
+    court: SP.qs('court') ? Number(SP.qs('court')) : null,
+    coach: SP.qs('coach') ? Number(SP.qs('coach')) : null,
+    equipment: {},
+    noCourt: false,
+    schedule: null,
+    equipmentList: [],
+  };
+  const preEquip = SP.qs('equip') ? Number(SP.qs('equip')) : null;
+  if (state.date < cfg.today) state.date = cfg.today;
+  $('hold-hint').textContent = `Booking ditahan ${cfg.hold_minutes} menit sampai pembayaran selesai.`;
+
+  // Isi ulang data pemesan dari kunjungan sebelumnya
+  try {
+    const saved = JSON.parse(localStorage.getItem('sipadel_customer') || '{}');
+    ['name', 'phone', 'email'].forEach((k) => { if (saved[k]) $(k).value = saved[k]; });
+  } catch { /* abaikan */ }
+
+  const branchObj = () => branches.find((b) => b.slug === state.branch);
+  const end = () => state.start + state.duration;
+
+  $('date').min = cfg.today;
+  $('date').max = addDays(cfg.today, cfg.booking_window_days);
+  $('date').value = state.date;
+
+  function renderBranchChips() {
+    $('branch-chips').innerHTML = branches.map((b) =>
+      `<button type="button" class="chip ${b.slug === state.branch ? 'active' : ''}" data-slug="${esc(b.slug)}">${esc(b.name)}</button>`).join('');
+  }
+
+  function renderTimeSelects() {
+    const b = branchObj();
+    const s = state.schedule;
+    const pastHours = new Set(s ? s.courts.flatMap((c) => c.slots.filter((x) => x.status === 'past').map((x) => x.hour)) : []);
+    const opts = [];
+    for (let h = b.open_hour; h < b.close_hour; h++) {
+      opts.push(`<option value="${h}" ${pastHours.has(h) ? 'disabled' : ''}>${hh(h)}${pastHours.has(h) ? ' (lewat)' : ''}</option>`);
+    }
+    $('start').innerHTML = opts.join('');
+    const firstFree = [...Array(b.close_hour - b.open_hour).keys()].map((i) => i + b.open_hour).find((h) => !pastHours.has(h));
+    if (state.start === null || state.start < b.open_hour || state.start >= b.close_hour || pastHours.has(state.start)) {
+      state.start = firstFree ?? null;
+    }
+    if (state.start === null) {
+      $('time-hint').innerHTML = '<span style="color:var(--danger)">Semua jam pada tanggal ini sudah lewat. Pilih tanggal lain.</span>';
+      $('duration').innerHTML = '';
+      return;
+    }
+    $('start').value = state.start;
+    const maxDur = Math.min(cfg.max_duration, b.close_hour - state.start);
+    state.duration = Math.min(Math.max(state.duration, cfg.min_duration), maxDur);
+    $('duration').innerHTML = Array.from({ length: maxDur }, (_, i) => i + 1)
+      .map((d) => `<option value="${d}" ${d === state.duration ? 'selected' : ''}>${d} jam</option>`).join('');
+    $('time-hint').textContent = `${fmtDate(state.date)}, ${hh(state.start)}–${hh(end())} · Jam operasional ${b.name}: ${hh(b.open_hour)}–${hh(b.close_hour)}`;
+  }
+
+  const rangeFree = (slots) => {
+    for (let h = state.start; h < end(); h++) {
+      const sl = slots.find((x) => x.hour === h);
+      if (!sl || sl.status !== 'available') return false;
+    }
+    return true;
+  };
+
+  function renderCourts() {
+    const el = $('courts');
+    if (state.noCourt) { el.innerHTML = '<p class="muted small">Tanpa sewa lapangan.</p>'; return; }
+    if (state.start === null) { el.innerHTML = ''; return; }
+    el.innerHTML = state.schedule.courts.map((c) => {
+      const free = rangeFree(c.slots);
+      if (!free && state.court === c.id) state.court = null;
+      let price = 0;
+      for (let h = state.start; h < end(); h++) price += c.slots.find((x) => x.hour === h)?.price || 0;
+      return `<label class="optcard ${state.court === c.id ? 'selected' : ''} ${free ? '' : 'disabled'}">
+        <input type="radio" name="court" value="${c.id}" ${free ? '' : 'disabled'} ${state.court === c.id ? 'checked' : ''}>
+        <div class="title">${esc(c.name)}</div>
+        <div class="sub">${c.type === 'indoor' ? 'Indoor' : 'Outdoor'}</div>
+        <div style="margin-top:.4rem">${free ? `<span class="price">${rupiah(price)}</span>` : '<span class="tag red">Tidak tersedia</span>'}</div>
+      </label>`;
+    }).join('');
+  }
+
+  function renderCoaches() {
+    const el = $('coaches');
+    if (state.start === null) { el.innerHTML = ''; return; }
+    const none = `<label class="optcard ${state.coach === null ? 'selected' : ''}">
+      <input type="radio" name="coach" value="" ${state.coach === null ? 'checked' : ''}>
+      <div class="title">Tanpa pelatih</div><div class="sub">Main sendiri bersama teman</div></label>`;
+    el.innerHTML = none + state.schedule.coaches.map((c) => {
+      const free = rangeFree(c.slots);
+      if (!free && state.coach === c.id) state.coach = null;
+      const off = c.slots.filter((x) => x.hour >= state.start && x.hour < end()).some((x) => x.status === 'off');
+      return `<label class="optcard ${state.coach === c.id ? 'selected' : ''} ${free ? '' : 'disabled'}">
+        <input type="radio" name="coach" value="${c.id}" ${free ? '' : 'disabled'} ${state.coach === c.id ? 'checked' : ''}>
+        <div class="title">${esc(c.name)}</div>
+        <div class="sub">${esc(c.level)} · ${rupiah(c.price_per_hour)}/jam</div>
+        <div style="margin-top:.4rem">${free ? `<span class="price">${rupiah(c.price_per_hour * state.duration)}</span>` : `<span class="tag red">${off ? 'Tidak bertugas' : 'Sudah dipesan'}</span>`}</div>
+      </label>`;
+    }).join('');
+    // Pilihan "tanpa pelatih" bisa jadi tidak tercentang bila pelatih sebelumnya batal dipilih
+    if (state.coach === null) el.querySelector('input[name="coach"][value=""]').checked = true;
+    el.querySelectorAll('.optcard').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked));
+  }
+
+  function renderEquipment() {
+    const el = $('equipment');
+    if (state.start === null) { el.innerHTML = ''; return; }
+    el.innerHTML = state.equipmentList.map((e) => {
+      const qty = Math.min(state.equipment[e.id] || 0, e.available);
+      if (qty) state.equipment[e.id] = qty; else delete state.equipment[e.id];
+      return `<div class="eq-row">
+        <div class="ico">${esc(e.icon || '🎾')}</div>
+        <div class="info"><b>${esc(e.name)}</b><div class="small muted">${rupiah(e.price_per_session)} / sesi · tersedia ${e.available} dari ${e.stock}</div></div>
+        <div class="qty" data-id="${e.id}">
+          <button type="button" data-d="-1" aria-label="Kurangi">−</button><span>${qty}</span>
+          <button type="button" data-d="1" aria-label="Tambah" ${qty >= e.available ? 'disabled' : ''}>+</button>
+        </div></div>`;
+    }).join('');
+  }
+
+  let quoteSeq = 0;
+  async function updateQuote() {
+    const seq = ++quoteSeq;
+    const linesEl = $('summary-lines');
+    const b = branchObj();
+    $('summary-info').innerHTML = state.start === null ? '' :
+      `<b>${esc(b.name)}</b><br>${fmtDate(state.date)}<br>${hh(state.start)} – ${hh(end())} (${state.duration} jam)`;
+    const body = payload();
+    if (state.start === null || (!body.court_id && !body.coach_id && !body.equipment.length)) {
+      linesEl.innerHTML = '<p class="muted small">Pilih lapangan, pelatih, atau peralatan.</p>';
+      $('submit').disabled = true;
+      return;
+    }
+    try {
+      const qt = await api('/bookings/quote', { body });
+      if (seq !== quoteSeq) return;
+      linesEl.innerHTML = qt.lines.map((l) => `<div class="line"><span>${esc(l.label)}</span><span>${rupiah(l.amount)}</span></div>`).join('') +
+        `<div class="line total"><span>Total</span><span>${rupiah(qt.total)}</span></div>`;
+      $('submit').disabled = false;
+    } catch (err) {
+      if (seq !== quoteSeq) return;
+      linesEl.innerHTML = SP.errorHtml(err);
+      $('submit').disabled = true;
+    }
+  }
+
+  function payload() {
+    return {
+      branch: state.branch, date: state.date, start_hour: state.start, end_hour: state.start === null ? null : end(),
+      court_id: state.noCourt ? null : state.court,
+      coach_id: state.coach,
+      equipment: Object.entries(state.equipment).map(([id, qty]) => ({ id: Number(id), qty })),
+    };
+  }
+
+  async function reload() {
+    renderBranchChips();
+    ['courts', 'coaches', 'equipment'].forEach((id) => { $(id).innerHTML = SP.loadingHtml(); });
+    try {
+      state.schedule = await api(`/branches/${state.branch}/schedule?date=${state.date}`);
+      renderTimeSelects();
+      if (state.start !== null) {
+        state.equipmentList = await api(`/branches/${state.branch}/equipment?date=${state.date}&start=${state.start}&end=${end()}`);
+        if (preEquip && !Object.keys(state.equipment).length && state.equipmentList.some((e) => e.id === preEquip && e.available)) {
+          state.equipment[preEquip] = 1;
+        }
+      }
+      renderCourts(); renderCoaches(); renderEquipment();
+      updateQuote();
+    } catch (err) {
+      $('courts').innerHTML = SP.errorHtml(err);
+      $('coaches').innerHTML = ''; $('equipment').innerHTML = '';
+    }
+  }
+
+  // ---------------- events
+  $('branch-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-slug]'); if (!b || b.dataset.slug === state.branch) return;
+    state.branch = b.dataset.slug; state.court = null; state.coach = null; state.equipment = {}; state.start = null;
+    reload();
+  });
+  $('date').addEventListener('change', () => { if ($('date').value) { state.date = $('date').value; reload(); } });
+  $('start').addEventListener('change', () => { state.start = Number($('start').value); reload(); });
+  $('duration').addEventListener('change', () => { state.duration = Number($('duration').value); reload(); });
+  $('courts').addEventListener('change', (e) => { state.court = Number(e.target.value); renderCourts(); updateQuote(); });
+  $('coaches').addEventListener('change', (e) => { state.coach = e.target.value ? Number(e.target.value) : null; renderCoaches(); updateQuote(); });
+  $('equipment').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-d]'); if (!btn) return;
+    const id = Number(btn.closest('.qty').dataset.id);
+    const item = state.equipmentList.find((x) => x.id === id);
+    const next = Math.max(0, Math.min(item.available, (state.equipment[id] || 0) + Number(btn.dataset.d)));
+    if (next) state.equipment[id] = next; else delete state.equipment[id];
+    renderEquipment(); updateQuote();
+  });
+  $('no-court').addEventListener('change', () => {
+    state.noCourt = $('no-court').checked;
+    $('related-wrap').classList.toggle('hidden', !state.noCourt);
+    renderCourts(); updateQuote();
+  });
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('submit');
+    btn.disabled = true;
+    btn.textContent = 'Memproses…';
+    $('form-error').innerHTML = '';
+    const body = {
+      ...payload(),
+      customer_name: $('name').value.trim(),
+      customer_phone: $('phone').value.trim(),
+      customer_email: $('email').value.trim(),
+      players: Number($('players').value),
+      notes: $('notes').value.trim(),
+      related_code: state.noCourt ? $('related').value.trim() : '',
+    };
+    try {
+      const booking = await api('/bookings', { body });
+      localStorage.setItem('sipadel_customer', JSON.stringify({ name: body.customer_name, phone: body.customer_phone, email: body.customer_email }));
+      SP.rememberBooking(booking.code, body.customer_phone);
+      $('form').classList.add('hidden');
+      const result = $('result');
+      result.classList.remove('hidden');
+      result.insertAdjacentHTML('beforebegin', '<div class="alert alert-ok no-print" style="max-width:760px;margin:0 auto 1rem">✅ Booking berhasil dibuat! Simpan kode booking Anda.</div>');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      SP.renderReceipt(result, booking, body.customer_phone);
+    } catch (err) {
+      $('form-error').innerHTML = SP.errorHtml(err);
+      btn.disabled = false;
+      btn.textContent = 'Konfirmasi Booking';
+      if (err.status === 409) reload(); // slot keburu diambil orang lain → segarkan ketersediaan
+    }
+  });
+
+  reload();
+})();
+</script>
+</body>
+</html>

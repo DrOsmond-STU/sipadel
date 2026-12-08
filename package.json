@@ -1,0 +1,28 @@
+{
+  "name": "sipadel",
+  "version": "1.0.0",
+  "description": "SiPadel — Sistem Informasi Padel: landing page, info cabang & fasilitas, jadwal, booking lapangan, sewa peralatan & pelatih",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "reset-db": "rm -f data/sipadel.db data/sipadel.db-wal data/sipadel.db-shm"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DrOsmond-STU/sipadel.git"
+  },
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/DrOsmond-STU/sipadel/issues"
+  },
+  "homepage": "https://github.com/DrOsmond-STU/sipadel#readme",
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  }
+}

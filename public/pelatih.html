@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sewa Pelatih Padel — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero">
+  <div class="container">
+    <span class="eyebrow">Pelatih Pendamping</span>
+    <h1>Main Lebih Cepat Jago Bersama Pelatih</h1>
+    <p>Pelatih profesional untuk private lesson, kelas grup, hingga sparring & persiapan turnamen. Pilih pelatih lalu tentukan jadwalnya.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container">
+    <div class="chips" id="branches" style="margin-bottom:1.25rem"></div>
+    <div class="card" style="margin-bottom:1.5rem">
+      <h3>Cari pelatih yang tersedia</h3>
+      <div class="toolbar" style="margin:0">
+        <div class="field"><label for="date">Tanggal</label><input type="date" id="date"></div>
+        <div class="field"><label for="start">Jam mulai</label><select id="start"></select></div>
+        <div class="field"><label for="dur">Durasi</label><select id="dur"><option value="1">1 jam</option><option value="2">2 jam</option><option value="3">3 jam</option></select></div>
+        <button class="btn btn-primary" id="check">Cek ketersediaan</button>
+        <button class="btn btn-outline" id="reset">Tampilkan semua</button>
+      </div>
+    </div>
+    <div id="info"></div>
+    <div class="grid-3" id="list"></div>
+
+    <div class="grid-3" style="margin-top:2.5rem">
+      <div class="card feature"><div class="icon-badge">🎯</div><h3>Private Lesson</h3><p>1–2 pemain, materi disesuaikan level Anda. Paling cepat untuk pemula.</p></div>
+      <div class="card feature"><div class="icon-badge">👥</div><h3>Kelas Grup</h3><p>3–4 pemain dalam satu lapangan, biaya pelatih bisa dibagi bersama.</p></div>
+      <div class="card feature"><div class="icon-badge">🏆</div><h3>Sparring & Turnamen</h3><p>Latihan taktik, pola serangan, dan simulasi pertandingan.</p></div>
+    </div>
+  </div>
+</main>
+<script src="/js/common.js"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh, fmtDate, addDays, DAYS_SHORT } = SP;
+  const $ = (id) => document.getElementById(id);
+  const cfg = await SP.getConfig();
+  const branches = await api('/branches');
+  let branch = branches.some((b) => b.slug === SP.qs('c')) ? SP.qs('c') : '';
+  let checked = false;
+  $('date').value = cfg.today; $('date').min = cfg.today; $('date').max = addDays(cfg.today, cfg.booking_window_days);
+  $('start').innerHTML = Array.from({ length: 18 }, (_, i) => 6 + i).map((h) => `<option value="${h}" ${h === 17 ? 'selected' : ''}>${hh(h)}</option>`).join('');
+
+  function renderBranches() {
+    $('branches').innerHTML = `<button class="chip ${branch === '' ? 'active' : ''}" data-slug="">Semua cabang</button>` +
+      branches.map((b) => `<button class="chip ${b.slug === branch ? 'active' : ''}" data-slug="${esc(b.slug)}">${esc(b.name)}</button>`).join('');
+  }
+
+  async function load() {
+    renderBranches();
+    $('list').innerHTML = SP.loadingHtml();
+    const start = Number($('start').value);
+    const end = start + Number($('dur').value);
+    const params = new URLSearchParams();
+    if (branch) params.set('branch', branch);
+    if (checked) { params.set('date', $('date').value); params.set('start', start); params.set('end', end); }
+    try {
+      const coaches = await api('/coaches?' + params);
+      $('info').innerHTML = checked
+        ? `<div class="alert alert-info">Ketersediaan untuk <b>${fmtDate($('date').value)}, ${hh(start)}–${hh(end)}</b>. ${coaches.filter((c) => c.available).length} pelatih tersedia.</div>` : '';
+      const color = (c) => branches.find((b) => b.id === c.branch_id)?.color || '#0f766e';
+      $('list').innerHTML = coaches.map((c) => {
+        const link = `/booking?c=${c.branch.slug}&coach=${c.id}` + (checked ? `&date=${$('date').value}&start=${start}` : '');
+        return `<div class="card">
+          <div class="coach-head">
+            <div class="avatar" style="background:${esc(color(c))}">${esc(SP.initials(c.name))}</div>
+            <div><h3 style="margin:0">${esc(c.name)}</h3>
+              <div class="small"><span class="stars">${SP.stars(c.rating)}</span> ${c.rating.toFixed(1)} · ${c.experience_years} th pengalaman</div>
+              <span class="tag teal">${esc(c.level)}</span> <span class="tag">📍 ${esc(c.branch.name.replace('SiPadel ', ''))}</span>
+            </div>
+          </div>
+          <p class="small"><b>Spesialisasi:</b> ${esc(c.specialty)}</p>
+          <p class="small muted">${esc(c.bio)}</p>
+          <p class="small">🗣️ ${esc(c.languages)}</p>
+          <div class="days" style="margin-bottom:.4rem">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<span class="${c.work_days.includes(d) ? 'on' : ''}">${DAYS_SHORT[d]}</span>`).join('')}</div>
+          <p class="small muted">Jam kerja ${hh(c.work_start)}–${hh(c.work_end)}</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
+            <div class="price">${rupiah(c.price_per_hour)} <small>/ jam</small></div>
+            ${checked && !c.available ? '<span class="tag red">Tidak tersedia</span>' : ''}
+            ${checked && c.available ? '<span class="tag green">Tersedia</span>' : ''}
+          </div>
+          <a class="btn ${checked && !c.available ? 'btn-outline' : 'btn-primary'} btn-sm btn-block" style="margin-top:.9rem" href="${link}">Pesan pelatih</a>
+        </div>`;
+      }).join('') || '<div class="empty">Tidak ada pelatih.</div>';
+    } catch (err) { $('list').innerHTML = SP.errorHtml(err); }
+  }
+
+  $('branches').addEventListener('click', (e) => { const b = e.target.closest('[data-slug]'); if (b) { branch = b.dataset.slug; load(); } });
+  $('check').addEventListener('click', () => { checked = true; load(); });
+  $('reset').addEventListener('click', () => { checked = false; load(); });
+  load();
+})();
+</script>
+</body>
+</html>

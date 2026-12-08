@@ -1,0 +1,175 @@
+/* Utilitas bersama untuk semua halaman SiPadel */
+(function () {
+  'use strict';
+
+  const NAV = [
+    ['/', 'Beranda'],
+    ['/cabang', 'Cabang & Fasilitas'],
+    ['/jadwal', 'Jadwal'],
+    ['/peralatan', 'Sewa Peralatan'],
+    ['/pelatih', 'Pelatih'],
+    ['/cek-booking', 'Cek Booking'],
+  ];
+
+  const LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#c8f031" stroke-width="2.2" stroke-linecap="round"><ellipse cx="10" cy="9" rx="6.5" ry="7"/><path d="M14.5 14 20 20"/><circle cx="19" cy="6" r="1.8" fill="#c8f031" stroke="none"/></svg>';
+
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function rupiah(n) {
+    return 'Rp' + Number(n || 0).toLocaleString('id-ID');
+  }
+
+  function hh(h) {
+    return String(h).padStart(2, '0') + '.00';
+  }
+
+  const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const DAYS_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+  function parseDate(s) { return new Date(s + 'T00:00:00Z'); }
+  function fmtDate(s, withDay = true) {
+    const d = parseDate(s);
+    const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+    return withDay ? `${DAYS[d.getUTCDay()]}, ${base}` : base;
+  }
+  function addDays(s, n) {
+    const d = parseDate(s);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  /** "2026-12-08 04:01:11" (UTC dari SQLite) → Date */
+  function parseUtc(s) { return new Date(String(s).replace(' ', 'T') + 'Z'); }
+  function fmtDateTime(s) {
+    if (!s) return '-';
+    return parseUtc(s).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  class ApiError extends Error {
+    constructor(message, status, details) { super(message); this.status = status; this.details = details || []; }
+  }
+
+  async function api(path, opts = {}) {
+    const init = { method: opts.method || (opts.body ? 'POST' : 'GET'), headers: {} };
+    if (opts.body) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+    if (opts.token) init.headers.Authorization = 'Bearer ' + opts.token;
+    let res;
+    try { res = await fetch('/api' + path, init); } catch (e) { throw new ApiError('Tidak dapat terhubung ke server', 0); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(data.error || 'Terjadi kesalahan', res.status, data.details);
+    return data;
+  }
+
+  let configPromise;
+  function getConfig() {
+    if (!configPromise) configPromise = api('/config');
+    return configPromise;
+  }
+
+  function errorHtml(err) {
+    const details = (err.details || []).map((d) => `<li>${esc(d)}</li>`).join('');
+    return `<div class="alert alert-error"><b>${esc(err.message)}</b>${details ? `<ul>${details}</ul>` : ''}</div>`;
+  }
+
+  function loadingHtml(text = 'Memuat data…') {
+    return `<div class="loading"><div class="spinner"></div>${esc(text)}</div>`;
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    let el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+
+  function qs(name) { return new URLSearchParams(location.search).get(name); }
+
+  const STATUS = {
+    pending: ['Menunggu Pembayaran', 'amber'],
+    paid: ['Lunas / Terkonfirmasi', 'green'],
+    completed: ['Selesai', 'blue'],
+    cancelled: ['Dibatalkan', 'red'],
+    expired: ['Kedaluwarsa', 'red'],
+  };
+  function statusTag(s) {
+    const [label, color] = STATUS[s] || [s, ''];
+    return `<span class="tag ${color}">${esc(label)}</span>`;
+  }
+
+  const PAYMENT_LABEL = {
+    qris: 'QRIS', transfer_bca: 'Transfer BCA (Virtual Account)', transfer_mandiri: 'Transfer Mandiri (Virtual Account)',
+    ewallet: 'E-Wallet (GoPay/OVO/DANA)', kasir: 'Bayar di kasir',
+  };
+
+  function initials(name) {
+    return name.replace(/^Coach\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  }
+  function stars(r) {
+    const full = Math.round(r);
+    return '★'.repeat(full) + '☆'.repeat(5 - full);
+  }
+
+  /** Simpan kode booking di perangkat ini agar mudah dicek lagi. */
+  const MY_KEY = 'sipadel_my_bookings';
+  function rememberBooking(code, phone) {
+    const list = myBookings().filter((b) => b.code !== code);
+    list.unshift({ code, phone, at: Date.now() });
+    localStorage.setItem(MY_KEY, JSON.stringify(list.slice(0, 10)));
+  }
+  function myBookings() {
+    try { return JSON.parse(localStorage.getItem(MY_KEY)) || []; } catch { return []; }
+  }
+
+  function renderChrome() {
+    const path = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/') || '/';
+    const header = document.createElement('header');
+    header.className = 'site-header';
+    header.innerHTML = `
+      <div class="container bar">
+        <a href="/" class="brand"><span class="logo">${LOGO}</span><span>Si<b>Padel</b></span></a>
+        <button class="menu-toggle" aria-label="Buka menu">☰</button>
+        <nav class="nav">
+          ${NAV.map(([href, label]) => `<a href="${href}" class="${path === href ? 'active' : ''}">${label}</a>`).join('')}
+          <a href="/booking" class="btn btn-primary btn-sm">Booking Sekarang</a>
+        </nav>
+      </div>`;
+    document.body.prepend(header);
+    header.querySelector('.menu-toggle').addEventListener('click', () => header.querySelector('.nav').classList.toggle('open'));
+
+    if (document.body.dataset.noFooter !== undefined) return;
+    const footer = document.createElement('footer');
+    footer.className = 'site-footer';
+    footer.innerHTML = `
+      <div class="container">
+        <div class="cols">
+          <div>
+            <a href="/" class="brand" style="color:#fff"><span class="logo">${LOGO}</span><span>Si<b style="color:var(--accent)">Padel</b></span></a>
+            <p style="margin-top:1rem">Sistem Informasi Padel — booking lapangan, sewa peralatan, dan pelatih padel dalam satu tempat.</p>
+          </div>
+          <div><h4>Layanan</h4>
+            <a href="/booking">Booking Lapangan</a><a href="/peralatan">Sewa Peralatan</a>
+            <a href="/pelatih">Sewa Pelatih</a><a href="/jadwal">Jadwal Lapangan</a></div>
+          <div><h4>Informasi</h4>
+            <a href="/cabang">Cabang & Fasilitas</a><a href="/#tentang">Tentang Padel</a>
+            <a href="/#faq">FAQ</a><a href="/cek-booking">Cek Booking</a></div>
+          <div><h4>Kontak</h4>
+            <a href="mailto:halo@sipadel.id">halo@sipadel.id</a><a href="/cabang">Lihat kontak tiap cabang</a>
+            <a href="/admin">Login Admin</a></div>
+        </div>
+        <div class="copy">© ${new Date().getFullYear()} SiPadel. Data cabang, harga & pelatih pada aplikasi ini adalah contoh.</div>
+      </div>`;
+    document.body.appendChild(footer);
+  }
+
+  document.addEventListener('DOMContentLoaded', renderChrome);
+
+  window.SP = {
+    esc, rupiah, hh, fmtDate, addDays, parseUtc, fmtDateTime, api, getConfig, errorHtml, loadingHtml, toast, qs,
+    statusTag, STATUS, PAYMENT_LABEL, initials, stars, DAYS, DAYS_SHORT, rememberBooking, myBookings,
+  };
+})();

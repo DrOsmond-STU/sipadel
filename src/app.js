@@ -1,0 +1,134 @@
+'use strict';
+const path = require('node:path');
+const crypto = require('node:crypto');
+const express = require('express');
+const config = require('./config');
+const { openDatabase } = require('./db');
+const { seed, seedDemoBookings } = require('./seed');
+const { createServices, AppError } = require('./services');
+const { nowParts } = require('./time');
+
+function createApp({
+  dbFile = path.join(__dirname, '..', 'data', 'sipadel.db'),
+  demoBookings = process.env.SEED_DEMO_BOOKINGS !== 'false',
+} = {}) {
+  const db = openDatabase(dbFile);
+  const fresh = seed(db);
+  if (fresh && demoBookings) seedDemoBookings(db, nowParts().date);
+  const svc = createServices(db);
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '50kb' }));
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'same-origin');
+    next();
+  });
+
+  const wrap = (fn) => (req, res, next) => {
+    try { res.json(fn(req, res)); } catch (err) { next(err); }
+  };
+  const intOrUndef = (v) => (v === undefined || v === '' ? undefined : Number(v));
+
+  // --------------------------------------------------------------- public API
+  const api = express.Router();
+
+  api.get('/config', wrap(() => ({
+    today: nowParts().date,
+    booking_window_days: config.BOOKING_WINDOW_DAYS,
+    min_duration: config.MIN_DURATION,
+    max_duration: config.MAX_DURATION,
+    hold_minutes: config.HOLD_MINUTES,
+    cancel_min_hours: config.CANCEL_MIN_HOURS,
+    peak_start_hour: config.PEAK_START_HOUR,
+    payment_simulation: config.PAYMENT_SIMULATION,
+    payment_methods: config.PAYMENT_METHODS,
+  })));
+
+  api.get('/branches', wrap(() => svc.listBranches()));
+  api.get('/branches/:slug', wrap((req) => svc.branchDetail(req.params.slug)));
+  api.get('/branches/:slug/schedule', wrap((req) => svc.schedule(req.params.slug, req.query.date || nowParts().date)));
+  api.get('/branches/:slug/equipment', wrap((req) => svc.listEquipment(
+    req.params.slug, req.query.date, intOrUndef(req.query.start), intOrUndef(req.query.end),
+  )));
+  api.get('/coaches', wrap((req) => svc.listCoaches({
+    branch: req.query.branch, date: req.query.date,
+    start: intOrUndef(req.query.start), end: intOrUndef(req.query.end),
+  })));
+
+  api.post('/bookings/quote', wrap((req) => svc.quote(req.body || {})));
+  api.post('/bookings', (req, res, next) => {
+    try { res.status(201).json(svc.createBooking(req.body || {})); } catch (err) { next(err); }
+  });
+  api.post('/bookings/lookup', wrap((req) => svc.findBooking(req.body?.code, req.body?.phone)));
+  api.post('/bookings/:code/pay', wrap((req) => svc.payBooking(req.params.code, req.body?.phone, req.body?.method)));
+  api.post('/bookings/:code/cancel', wrap((req) => svc.cancelBooking(req.params.code, req.body?.phone)));
+
+  // ---------------------------------------------------------------- admin API
+  const sessions = new Map();
+  const loginAttempts = new Map();
+
+  api.post('/admin/login', (req, res, next) => {
+    try {
+      const ip = req.ip || 'unknown';
+      const att = loginAttempts.get(ip) || { n: 0, until: 0 };
+      if (att.until > Date.now()) throw new AppError(429, 'Terlalu banyak percobaan login. Coba lagi beberapa menit lagi.');
+      const given = Buffer.from(String(req.body?.password || ''));
+      const expected = Buffer.from(config.ADMIN_PASSWORD);
+      const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
+      if (!ok) {
+        att.n += 1;
+        if (att.n >= 5) { att.n = 0; att.until = Date.now() + 5 * 60 * 1000; }
+        loginAttempts.set(ip, att);
+        throw new AppError(401, 'Password salah');
+      }
+      loginAttempts.delete(ip);
+      const token = crypto.randomBytes(24).toString('hex');
+      sessions.set(token, Date.now() + config.ADMIN_SESSION_HOURS * 3600 * 1000);
+      res.json({ token });
+    } catch (err) { next(err); }
+  });
+
+  const requireAdmin = (req, res, next) => {
+    const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    const exp = sessions.get(token);
+    if (!exp || exp < Date.now()) {
+      sessions.delete(token);
+      return next(new AppError(401, 'Sesi admin tidak valid, silakan login kembali'));
+    }
+    return next();
+  };
+
+  api.post('/admin/logout', requireAdmin, (req, res) => {
+    sessions.delete((req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+    res.json({ ok: true });
+  });
+  api.get('/admin/summary', requireAdmin, wrap((req) => svc.adminSummary(req.query.date)));
+  api.get('/admin/bookings', requireAdmin, wrap((req) => svc.adminListBookings(req.query)));
+  api.post('/admin/bookings/:id/status', requireAdmin,
+    wrap((req) => svc.adminSetStatus(req.params.id, req.body?.status, req.body?.payment_method)));
+
+  app.use('/api', api);
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan' }));
+
+  // ------------------------------------------------------------ static pages
+  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
+  app.use((req, res) => res.status(404).sendFile(path.join(__dirname, '..', 'public', '404.html')));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (err instanceof AppError) {
+      return res.status(err.status).json({ error: err.message, details: err.details });
+    }
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body JSON tidak valid' });
+    console.error(err);
+    return res.status(500).json({ error: 'Terjadi kesalahan pada server' });
+  });
+
+  app.locals.db = db;
+  app.locals.services = svc;
+  return app;
+}
+
+module.exports = { createApp };

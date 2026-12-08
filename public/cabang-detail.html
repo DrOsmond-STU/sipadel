@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Detail Cabang — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero" id="hero">
+  <div class="container"><h1>Memuat…</h1></div>
+</div>
+<main class="page-body">
+  <div class="container" id="content"></div>
+</main>
+<script src="/js/common.js"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh, DAYS_SHORT } = SP;
+  const slug = SP.qs('c') || 'kemang';
+  const content = document.getElementById('content');
+  content.innerHTML = SP.loadingHtml();
+  try {
+    const [b, cfg] = await Promise.all([api('/branches/' + encodeURIComponent(slug)), SP.getConfig()]);
+    document.title = b.name + ' — SiPadel';
+    const hero = document.getElementById('hero');
+    hero.style.background = `linear-gradient(135deg, ${b.color}, ${b.color}cc)`;
+    const maps = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.address);
+    hero.innerHTML = `
+      <div class="container detail-head">
+        <div>
+          <a href="/cabang" style="color:rgba(255,255,255,.8)">← Semua cabang</a>
+          <h1 style="margin-top:.5rem">${esc(b.name)}</h1>
+          <p>${esc(b.description)}</p>
+          <div class="info-line">
+            <span>📍 ${esc(b.address)}</span>
+            <span>🕒 Setiap hari ${hh(b.open_hour)}–${hh(b.close_hour)}</span>
+            <span>☎️ ${esc(b.phone)}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <a class="btn btn-accent" href="/booking?c=${esc(b.slug)}">Booking di cabang ini</a>
+          <a class="btn btn-ghost" href="/jadwal?c=${esc(b.slug)}">Lihat jadwal</a>
+          <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://wa.me/${esc(b.whatsapp)}">WhatsApp</a>
+          <a class="btn btn-ghost" target="_blank" rel="noopener" href="${maps}">Peta</a>
+        </div>
+      </div>`;
+
+    const courts = b.courts.map((c) => `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;gap:.5rem;align-items:start">
+          <h3>${esc(c.name)}</h3>
+          <span class="tag ${c.type === 'indoor' ? 'blue' : 'lime'}">${c.type === 'indoor' ? 'Indoor' : 'Outdoor'}</span>
+        </div>
+        <p class="muted small">${esc(c.description || '')}</p>
+        <p class="small" style="margin-bottom:.6rem">Permukaan: <b>${esc(c.surface)}</b></p>
+        <div class="price">${rupiah(c.price_per_hour)} <small>/ jam (normal)</small></div>
+        <div class="price" style="color:var(--warn)">${rupiah(c.peak_price_per_hour)} <small>/ jam (peak)</small></div>
+      </div>`).join('');
+
+    const facilities = b.facilities.map((f) => `
+      <div class="card feature"><div class="icon-badge">${esc(f.icon)}</div><h3>${esc(f.name)}</h3><p>${esc(f.description)}</p></div>`).join('');
+
+    let resto = '<p class="muted">Cabang ini belum memiliki restoran.</p>';
+    if (b.restaurant) {
+      const r = b.restaurant;
+      const cats = [...new Set(r.menu.map((m) => m.category))];
+      resto = `
+        <div class="card" style="margin-bottom:1rem">
+          <h3>🍽️ ${esc(r.name)}</h3>
+          <p class="muted">${esc(r.description)}</p>
+          <span class="tag teal">Buka ${hh(r.open_hour)}–${hh(r.close_hour)}</span>
+        </div>
+        <div class="grid-2">
+          ${cats.map((cat) => `
+            <div class="card menu-cat">
+              <h4>${esc(cat)}</h4>
+              ${r.menu.filter((m) => m.category === cat).map((m) => `
+                <div class="menu-item">
+                  <div><b>${esc(m.name)}</b> ${m.is_recommended ? '<span class="tag amber">⭐ Rekomendasi</span>' : ''}<div class="d">${esc(m.description)}</div></div>
+                  <div class="price" style="white-space:nowrap">${rupiah(m.price)}</div>
+                </div>`).join('')}
+            </div>`).join('')}
+        </div>
+        <p class="hint">Pesan makanan langsung di restoran atau minta diantar ke lapangan.</p>`;
+    }
+
+    const coaches = b.coaches.map((c) => `
+      <div class="card">
+        <div class="coach-head">
+          <div class="avatar" style="background:${esc(b.color)}">${esc(SP.initials(c.name))}</div>
+          <div><h3 style="margin:0">${esc(c.name)}</h3><span class="tag teal">${esc(c.level)}</span></div>
+        </div>
+        <p class="small muted">${esc(c.specialty)}</p>
+        <div class="days" style="margin-bottom:.75rem">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<span class="${c.work_days.includes(d) ? 'on' : ''}">${DAYS_SHORT[d]}</span>`).join('')}</div>
+        <div class="price">${rupiah(c.price_per_hour)} <small>/ jam</small></div>
+        <a class="btn btn-outline btn-sm" style="margin-top:.75rem" href="/booking?c=${esc(b.slug)}&coach=${c.id}">Pesan pelatih</a>
+      </div>`).join('');
+
+    const equipment = `
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>Peralatan</th><th>Kategori</th><th>Stok</th><th class="num">Harga / sesi</th><th></th></tr></thead>
+        <tbody>${b.equipment.map((e) => `
+          <tr><td>${esc(e.icon)} <b>${esc(e.name)}</b><div class="small muted">${esc(e.description)}</div></td>
+          <td>${esc(e.category)}</td><td>${e.stock}</td><td class="num">${rupiah(e.price_per_session)}</td>
+          <td><a class="btn btn-outline btn-sm" href="/booking?c=${esc(b.slug)}&equip=${e.id}">Sewa</a></td></tr>`).join('')}
+        </tbody></table></div>`;
+
+    content.innerHTML = `
+      <div class="tabs" role="tablist">
+        <button class="active" data-tab="lapangan">🎾 Lapangan (${b.courts.length})</button>
+        <button data-tab="fasilitas">🏢 Fasilitas (${b.facilities.length})</button>
+        <button data-tab="restoran">🍽️ Restoran</button>
+        <button data-tab="pelatih">🧑‍🏫 Pelatih (${b.coaches.length})</button>
+        <button data-tab="peralatan">🏓 Sewa Peralatan</button>
+      </div>
+      <div data-panel="lapangan">
+        <div class="alert alert-info">Harga <b>peak</b> berlaku Senin–Jumat mulai ${hh(cfg.peak_start_hour)} dan sepanjang hari Sabtu–Minggu. Harga per lapangan per jam (maks. 4 pemain).</div>
+        <div class="grid-3">${courts}</div>
+      </div>
+      <div data-panel="fasilitas" class="hidden"><div class="grid-4">${facilities}</div></div>
+      <div data-panel="restoran" class="hidden">${resto}</div>
+      <div data-panel="pelatih" class="hidden"><div class="grid-3">${coaches}</div></div>
+      <div data-panel="peralatan" class="hidden">${equipment}</div>`;
+
+    const showTab = (name) => {
+      content.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
+      content.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== name));
+    };
+    content.querySelectorAll('.tabs button').forEach((btn) => btn.addEventListener('click', () => {
+      showTab(btn.dataset.tab);
+      history.replaceState(null, '', '#' + btn.dataset.tab);
+    }));
+    const initial = location.hash.slice(1);
+    if (initial && content.querySelector(`[data-panel="${CSS.escape(initial)}"]`)) showTab(initial);
+  } catch (err) {
+    document.getElementById('hero').innerHTML = '<div class="container"><h1>Cabang tidak ditemukan</h1></div>';
+    content.innerHTML = SP.errorHtml(err) + '<a class="btn btn-primary" href="/cabang">Lihat semua cabang</a>';
+  }
+})();
+</script>
+</body>
+</html>

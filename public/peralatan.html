@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sewa Peralatan Padel — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero">
+  <div class="container">
+    <span class="eyebrow">Sewa Peralatan</span>
+    <h1>Sewa Raket, Bola & Perlengkapan</h1>
+    <p>Tidak punya raket? Tenang. Sewa peralatan berkualitas di setiap cabang. Cek stok untuk jam main Anda, lalu tambahkan ke booking.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container">
+    <div class="chips" id="branches" style="margin-bottom:1.25rem"></div>
+    <div class="card" style="margin-bottom:1.5rem">
+      <h3>Cek ketersediaan stok</h3>
+      <div class="toolbar" style="margin:0">
+        <div class="field"><label for="date">Tanggal</label><input type="date" id="date"></div>
+        <div class="field"><label for="start">Jam mulai</label><select id="start"></select></div>
+        <div class="field"><label for="dur">Durasi</label><select id="dur"><option value="1">1 jam</option><option value="2" selected>2 jam</option><option value="3">3 jam</option><option value="4">4 jam</option></select></div>
+        <button class="btn btn-primary" id="check">Cek stok</button>
+      </div>
+    </div>
+    <div id="info"></div>
+    <div class="grid-3" id="list"></div>
+
+    <div class="card" style="margin-top:2rem">
+      <h3>Ketentuan sewa</h3>
+      <ul class="muted" style="margin:0;padding-left:1.2rem">
+        <li>Harga berlaku per sesi booking (berapa pun durasinya, maks. 4 jam).</li>
+        <li>Peralatan diambil di front desk dengan menunjukkan kode booking.</li>
+        <li>Kerusakan akibat pemakaian yang tidak wajar dikenakan biaya penggantian.</li>
+        <li>Bola dijual per kaleng dan boleh dibawa pulang.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+<script src="/js/common.js"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh, fmtDate, addDays } = SP;
+  const $ = (id) => document.getElementById(id);
+  const cfg = await SP.getConfig();
+  const branches = await api('/branches');
+  let branch = branches.some((b) => b.slug === SP.qs('c')) ? SP.qs('c') : branches[0].slug;
+  let checked = false;
+  $('date').value = cfg.today; $('date').min = cfg.today; $('date').max = addDays(cfg.today, cfg.booking_window_days);
+
+  function renderBranches() {
+    $('branches').innerHTML = branches.map((b) => `<button class="chip ${b.slug === branch ? 'active' : ''}" data-slug="${esc(b.slug)}">${esc(b.name)}</button>`).join('');
+    const b = branches.find((x) => x.slug === branch);
+    const cur = $('start').value;
+    $('start').innerHTML = Array.from({ length: b.close_hour - b.open_hour }, (_, i) => b.open_hour + i)
+      .map((h) => `<option value="${h}">${hh(h)}</option>`).join('');
+    $('start').value = cur && Number(cur) >= b.open_hour && Number(cur) < b.close_hour ? cur : String(Math.max(b.open_hour, 17));
+  }
+
+  async function load() {
+    renderBranches();
+    $('list').innerHTML = SP.loadingHtml();
+    try {
+      let url = `/branches/${branch}/equipment`;
+      const start = Number($('start').value);
+      const end = start + Number($('dur').value);
+      if (checked) url += `?date=${$('date').value}&start=${start}&end=${end}`;
+      const items = await api(url);
+      $('info').innerHTML = checked
+        ? `<div class="alert alert-info">Stok tersedia untuk <b>${fmtDate($('date').value)}, ${hh(start)}–${hh(end)}</b>.</div>`
+        : '';
+      $('list').innerHTML = items.map((e) => {
+        const avail = checked ? e.available : e.stock;
+        const link = `/booking?c=${branch}&equip=${e.id}` + (checked ? `&date=${$('date').value}&start=${start}` : '');
+        return `<div class="card">
+          <div class="icon-badge">${esc(e.icon || '🎾')}</div>
+          <div style="display:flex;justify-content:space-between;gap:.5rem"><h3>${esc(e.name)}</h3><span class="tag">${esc(e.category)}</span></div>
+          <p class="muted small">${esc(e.description)}</p>
+          <div class="price">${rupiah(e.price_per_session)} <small>/ sesi</small></div>
+          <p class="small" style="margin:.4rem 0 1rem">${checked
+            ? (avail > 0 ? `<span class="tag green">Tersedia ${avail} dari ${e.stock}</span>` : '<span class="tag red">Habis di jam ini</span>')
+            : `<span class="tag">Total stok ${e.stock}</span>`}</p>
+          <a class="btn ${avail > 0 ? 'btn-primary' : 'btn-outline'} btn-sm" href="${link}" ${avail > 0 ? '' : 'aria-disabled="true" style="pointer-events:none;opacity:.5"'}>Sewa sekarang</a>
+        </div>`;
+      }).join('');
+    } catch (err) { $('list').innerHTML = SP.errorHtml(err); }
+  }
+
+  $('branches').addEventListener('click', (e) => { const b = e.target.closest('[data-slug]'); if (b) { branch = b.dataset.slug; load(); } });
+  $('check').addEventListener('click', () => { checked = true; load(); });
+  load();
+})();
+</script>
+</body>
+</html>

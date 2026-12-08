@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cek Booking — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero no-print">
+  <div class="container">
+    <span class="eyebrow">Cek Booking</span>
+    <h1>Cek, Bayar, atau Batalkan Booking</h1>
+    <p>Masukkan kode booking dan nomor HP yang dipakai saat memesan.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container" style="max-width:760px">
+    <form class="card no-print" id="form" style="margin-bottom:1.5rem">
+      <div class="row">
+        <div class="field"><label for="code">Kode booking</label><input id="code" placeholder="SP261210ABCDE" required style="text-transform:uppercase"></div>
+        <div class="field"><label for="phone">No. HP pemesan</label><input id="phone" type="tel" placeholder="08xxxxxxxxxx" required></div>
+      </div>
+      <button class="btn btn-primary" type="submit">Cari booking</button>
+      <div id="mine" style="margin-top:1rem"></div>
+    </form>
+    <div id="err"></div>
+    <div id="result"></div>
+  </div>
+</main>
+<script src="/js/common.js"></script>
+<script src="/js/receipt.js"></script>
+<script>
+(function () {
+  const { api, esc } = SP;
+  const $ = (id) => document.getElementById(id);
+
+  async function lookup(code, phone) {
+    $('err').innerHTML = '';
+    $('result').innerHTML = SP.loadingHtml();
+    try {
+      const booking = await api('/bookings/lookup', { body: { code, phone } });
+      SP.rememberBooking(booking.code, phone);
+      await SP.renderReceipt($('result'), booking, phone);
+    } catch (err) {
+      $('result').innerHTML = '';
+      $('err').innerHTML = SP.errorHtml(err);
+    }
+  }
+
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    lookup($('code').value.trim().toUpperCase(), $('phone').value.trim());
+  });
+
+  const mine = SP.myBookings();
+  if (mine.length) {
+    $('mine').innerHTML = '<div class="small muted" style="margin-bottom:.4rem">Booking terakhir di perangkat ini:</div><div class="chips">' +
+      mine.map((m) => `<button type="button" class="chip" data-code="${esc(m.code)}" data-phone="${esc(m.phone)}">${esc(m.code)}</button>`).join('') + '</div>';
+    $('mine').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-code]'); if (!b) return;
+      $('code').value = b.dataset.code; $('phone').value = b.dataset.phone;
+      lookup(b.dataset.code, b.dataset.phone);
+    });
+  }
+  if (SP.qs('code')) $('code').value = SP.qs('code');
+})();
+</script>
+</body>
+</html>

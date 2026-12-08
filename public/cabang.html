@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cabang & Fasilitas — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero">
+  <div class="container">
+    <span class="eyebrow">Cabang SiPadel</span>
+    <h1>Cabang, Lapangan & Fasilitas</h1>
+    <p>Pilih cabang untuk melihat detail lapangan, harga, fasilitas, restoran, pelatih, dan peralatan yang bisa disewa.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container">
+    <div class="grid-3" id="list"></div>
+
+    <h2 style="margin-top:3rem">Perbandingan cabang</h2>
+    <div class="table-wrap" id="compare"></div>
+  </div>
+</main>
+<script src="/js/common.js"></script>
+<script src="/js/branch-card.js"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh } = SP;
+  const list = document.getElementById('list');
+  list.innerHTML = SP.loadingHtml();
+  try {
+    const branches = await api('/branches');
+    list.innerHTML = branches.map(SP.branchCard).join('');
+    const details = await Promise.all(branches.map((b) => api('/branches/' + b.slug)));
+    const allFac = [...new Set(details.flatMap((d) => d.facilities.map((f) => f.name)))];
+    const row = (label, fn) => `<tr><th>${label}</th>${details.map((d) => `<td>${fn(d)}</td>`).join('')}</tr>`;
+    document.getElementById('compare').innerHTML = `
+      <table class="data">
+        <thead><tr><th></th>${details.map((d) => `<th>${esc(d.name)}</th>`).join('')}</tr></thead>
+        <tbody>
+          ${row('Kota', (d) => esc(d.city))}
+          ${row('Jam buka', (d) => `${hh(d.open_hour)}–${hh(d.close_hour)}`)}
+          ${row('Lapangan', (d) => `${d.courts.length} (${d.courts.filter((c) => c.type === 'indoor').length} indoor)`)}
+          ${row('Harga normal', (d) => rupiah(Math.min(...d.courts.map((c) => c.price_per_hour))) + ' – ' + rupiah(Math.max(...d.courts.map((c) => c.price_per_hour))))}
+          ${row('Harga peak', (d) => rupiah(Math.min(...d.courts.map((c) => c.peak_price_per_hour))) + ' – ' + rupiah(Math.max(...d.courts.map((c) => c.peak_price_per_hour))))}
+          ${row('Pelatih', (d) => d.coaches.length)}
+          ${row('Restoran', (d) => d.restaurant ? esc(d.restaurant.name) : '-')}
+          ${allFac.map((f) => row(esc(f), (d) => d.facilities.some((x) => x.name === f) ? '✅' : '—')).join('')}
+        </tbody>
+      </table>`;
+  } catch (err) {
+    list.innerHTML = SP.errorHtml(err);
+  }
+})();
+</script>
+</body>
+</html>
