@@ -167,3 +167,118 @@ test('admin: login, ringkasan, ubah status', async () => {
   const invalid = await call(`/admin/bookings/${id}/status`, { status: 'pending' }, token);
   assert.equal(invalid.status, 409);
 });
+
+// ------------------------------------------------------------------ F&B
+test('F&B: menu, quote, validasi', async () => {
+  const menu = await call('/branches/kemang/menu');
+  assert.equal(menu.status, 200);
+  assert.ok(menu.data.items.length && menu.data.categories.length);
+  assert.equal(typeof menu.data.restaurant.is_open_now, 'boolean');
+  const [a, b] = menu.data.items;
+  const qt = await call('/fnb/quote', { branch: 'kemang', items: [{ id: a.id, qty: 2 }, { id: b.id, qty: 1 }] });
+  assert.equal(qt.status, 200);
+  const sub = a.price * 2 + b.price;
+  const svc = Math.round(sub * 0.05);
+  assert.equal(qt.data.subtotal, sub);
+  assert.equal(qt.data.service_charge, svc);
+  assert.equal(qt.data.total, sub + svc + Math.round((sub + svc) * 0.1));
+
+  assert.equal((await call('/fnb/quote', { branch: 'kemang', items: [] })).status, 400);
+  assert.equal((await call('/fnb/quote', { branch: 'kemang', items: [{ id: a.id, qty: 99 }] })).status, 409);
+  // Menu cabang lain tidak boleh dipesan di cabang ini
+  const other = await call('/branches/pik/menu');
+  const foreign = other.status === 200 ? other.data.items[0].id : 999999;
+  assert.equal((await call('/fnb/quote', { branch: 'kemang', items: [{ id: foreign, qty: 1 }] })).status, 409);
+  const noService = await call('/fnb/orders', { branch: 'kemang', items: [{ id: a.id, qty: 1 }], ...customer });
+  assert.equal(noService.status, 400);
+});
+
+test('F&B: antar ke lapangan terkait booking, bayar, admin dapur, batal otomatis', async () => {
+  const menu = (await call('/branches/kemang/menu')).data;
+  const item = menu.items.find((m) => m.is_available);
+  const booking = await call('/bookings', {
+    branch: 'kemang', date: tuesday, start_hour: 10, end_hour: 11, court_id: 4, coach_id: null, equipment: [], ...customer,
+  });
+  assert.equal(booking.status, 201);
+  const base = { branch: 'kemang', items: [{ id: item.id, qty: 2 }], service_type: 'court', booking_code: booking.data.code, ...customer };
+
+  // No. HP berbeda → booking dianggap tidak ditemukan
+  const wrong = await call('/fnb/orders', { ...base, customer_phone: '081111111111' });
+  assert.equal(wrong.status, 404);
+
+  const ok = await call('/fnb/orders', base);
+  assert.equal(ok.status, 201);
+  assert.match(ok.data.code, /^FB\d{6}[A-Z2-9]{5}$/);
+  assert.equal(ok.data.serve_hour, 10);
+  assert.equal(ok.data.order_date, tuesday);
+  assert.equal(ok.data.status, 'received');
+  assert.equal(ok.data.payment_status, 'unpaid');
+  assert.equal(ok.data.court_name, booking.data.court_name);
+
+  // Bukti booking memuat pesanan F&B
+  const lk = await call('/bookings/lookup', { code: booking.data.code, phone: customer.customer_phone });
+  assert.equal(lk.data.fnb_orders.length, 1);
+
+  // Cek pesanan & bayar
+  assert.equal((await call('/fnb/orders/lookup', { code: ok.data.code, phone: '0800000000' })).status, 404);
+  const paid = await call(`/fnb/orders/${ok.data.code}/pay`, { phone: customer.customer_phone, method: 'qris' });
+  assert.equal(paid.data.payment_status, 'paid');
+
+  // Admin: alur dapur
+  const { data: { token } } = await call('/admin/login', { password: 'admin123' });
+  const list = await call(`/admin/fnb/orders?date=${tuesday}&status=active`, null, token);
+  const row = list.data.find((o) => o.code === ok.data.code);
+  assert.ok(row && row.items_summary.includes('×2'));
+  assert.equal((await call(`/admin/fnb/orders/${row.id}/status`, { status: 'served' }, token)).status, 409);
+  const prep = await call(`/admin/fnb/orders/${row.id}/status`, { status: 'preparing' }, token);
+  assert.equal(prep.data.status, 'preparing');
+  // Pelanggan tidak bisa batal setelah dapur mulai menyiapkan
+  assert.equal((await call(`/fnb/orders/${ok.data.code}/cancel`, { phone: customer.customer_phone })).status, 409);
+  const summary = await call(`/admin/summary?date=${tuesday}`, null, token);
+  assert.ok(summary.data.fnb.orders >= 1 && summary.data.fnb.revenue >= ok.data.total);
+
+  // Pesanan kedua masih "received" → ikut batal ketika booking dibatalkan
+  const second = await call('/fnb/orders', base);
+  assert.equal(second.status, 201);
+  const cancelBk = await call(`/bookings/${booking.data.code}/cancel`, { phone: customer.customer_phone });
+  assert.equal(cancelBk.status, 200);
+  const after = await call('/fnb/orders/lookup', { code: second.data.code, phone: customer.customer_phone });
+  assert.equal(after.data.status, 'cancelled');
+  const stillPrep = await call('/fnb/orders/lookup', { code: ok.data.code, phone: customer.customer_phone });
+  assert.equal(stillPrep.data.status, 'preparing');
+
+  // Booking yang sudah batal tidak bisa dipakai lagi
+  assert.equal((await call('/fnb/orders', base)).status, 409);
+});
+
+test('F&B: menu habis tidak bisa dipesan', async () => {
+  const { data: { token } } = await call('/admin/login', { password: 'admin123' });
+  const menu = (await call('/admin/fnb/menu?branch=kemang', null, token)).data;
+  const item = menu.items[menu.items.length - 1];
+  const off = await call(`/admin/fnb/menu/${item.id}`, { is_available: 'false' }, token);
+  assert.equal(off.data.is_available, 0);
+  const qt = await call('/fnb/quote', { branch: 'kemang', items: [{ id: item.id, qty: 1 }] });
+  assert.equal(qt.status, 409);
+  assert.match(qt.data.details.join(), /habis/);
+  const on = await call(`/admin/fnb/menu/${item.id}`, { is_available: true }, token);
+  assert.equal(on.data.is_available, 1);
+});
+
+test('F&B: makan di tempat mengikuti jam buka restoran', async () => {
+  const menu = (await call('/branches/kemang/menu')).data;
+  const item = menu.items.find((m) => m.is_available);
+  const res = await call('/fnb/orders', {
+    branch: 'kemang', items: [{ id: item.id, qty: 1 }], service_type: 'dine_in', table_no: '7', ...customer, notes: 'tidak pedas',
+  });
+  if (menu.restaurant.is_open_now) {
+    assert.equal(res.status, 201);
+    assert.equal(res.data.table_no, '7');
+    assert.equal(res.data.serve_hour, null);
+    assert.equal(res.data.order_date, nowParts().date);
+    const cancel = await call(`/fnb/orders/${res.data.code}/cancel`, { phone: customer.customer_phone });
+    assert.equal(cancel.data.status, 'cancelled');
+  } else {
+    assert.equal(res.status, 409);
+    assert.match(res.data.error, /tutup/);
+  }
+});

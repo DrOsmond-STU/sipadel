@@ -70,7 +70,10 @@
         <div class="card" style="margin-bottom:1rem">
           <h3>🍽️ ${esc(r.name)}</h3>
           <p class="muted">${esc(r.description)}</p>
-          <span class="tag teal">Buka ${hh(r.open_hour)}–${hh(r.close_hour)}</span>
+          <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">
+            <span class="tag teal">Buka ${hh(r.open_hour)}–${hh(r.close_hour)}</span>
+            <a class="btn btn-primary btn-sm" href="/restoran?c=${esc(b.slug)}">🛒 Pesan sekarang</a>
+          </div>
         </div>
         <div class="grid-2">
           ${cats.map((cat) => `
@@ -78,12 +81,12 @@
               <h4>${esc(cat)}</h4>
               ${r.menu.filter((m) => m.category === cat).map((m) => `
                 <div class="menu-item">
-                  <div><b>${esc(m.name)}</b> ${m.is_recommended ? '<span class="tag amber">⭐ Rekomendasi</span>' : ''}<div class="d">${esc(m.description)}</div></div>
+                  <div><b>${esc(m.name)}</b> ${m.is_recommended ? '<span class="tag amber">⭐ Rekomendasi</span>' : ''} ${m.is_available ? '' : '<span class="tag red">Habis</span>'}<div class="d">${esc(m.description)}</div></div>
                   <div class="price" style="white-space:nowrap">${rupiah(m.price)}</div>
                 </div>`).join('')}
             </div>`).join('')}
         </div>
-        <p class="hint">Pesan makanan langsung di restoran atau minta diantar ke lapangan.</p>`;
+        <p class="hint">Pesan online untuk makan di restoran, bawa pulang, atau diantar ke lapangan saat Anda bermain — <a href="/restoran?c=${esc(b.slug)}">buka menu & pesan</a>.</p>`;
     }
 
     const coaches = b.coaches.map((c) => `

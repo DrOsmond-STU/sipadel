@@ -288,4 +288,63 @@ function seedDemoBookings(db, today) {
   return true;
 }
 
-module.exports = { seed, seedDemoBookings, BRANCHES };
+/**
+ * Pesanan F&B contoh untuk hari ini (berbagai status dapur) supaya dashboard restoran
+ * tidak kosong saat demo. Hanya berjalan bila belum ada pesanan F&B sama sekali.
+ */
+function seedDemoFnb(db, today) {
+  if (db.prepare('SELECT COUNT(*) AS n FROM fnb_orders').get().n > 0) return false;
+  const restos = db.prepare('SELECT r.*, b.slug FROM restaurants r JOIN branches b ON b.id = r.branch_id ORDER BY r.id').all();
+  const insO = db.prepare(`INSERT INTO fnb_orders (code, branch_id, restaurant_id, booking_id, court_id, service_type,
+    table_no, order_date, serve_hour, customer_name, customer_phone, notes, subtotal, service_charge, tax, total,
+    status, payment_status, payment_method, paid_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const insI = db.prepare(`INSERT INTO fnb_order_items (order_id, menu_item_id, name, qty, unit_price, subtotal)
+    VALUES (?,?,?,?,?,?)`);
+  const plans = [
+    // [service, status, paid, table, picks [index menu, qty], notes]
+    ['dine_in', 'served', 'qris', 'A3', [[0, 2], [7, 2]], null],
+    ['court', 'ready', 'qris', null, [[8, 2], [9, 4]], 'Es batu dipisah'],
+    ['dine_in', 'preparing', null, 'B1', [[1, 1], [3, 1], [7, 2]], 'Tidak pedas'],
+    ['takeaway', 'received', 'ewallet', null, [[5, 1], [6, 1]], null],
+    ['court', 'received', null, null, [[9, 4], [5, 2]], null],
+  ];
+  const names = ['Rina Maharani', 'Tommy Halim', 'Sekar Ayu', 'Yoga Pratama', 'Nadia Putri'];
+  const pct = (n, p) => Math.round((n * p) / 100);
+  let seq = 0;
+  db.exec('BEGIN');
+  try {
+    for (const r of restos) {
+      const menu = db.prepare('SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY id').all(r.id);
+      const bookings = db.prepare(`SELECT * FROM bookings WHERE branch_id = ? AND date = ? AND court_id IS NOT NULL
+        AND status = 'paid' ORDER BY start_hour DESC`).all(r.branch_id, today);
+      plans.forEach(([service, status, paid, table, picks, notes], i) => {
+        const bk = service === 'court' ? bookings[i % Math.max(bookings.length, 1)] : null;
+        const svc = service === 'court' && !bk ? 'dine_in' : service;
+        // Menu tiap restoran berbeda panjangnya: ambil indeks melingkar, tanpa duplikat.
+        const seen = new Set();
+        const lines = picks.map(([idx, qty]) => ({ m: menu[idx % menu.length], qty }))
+          .filter((l) => l.m && !seen.has(l.m.id) && seen.add(l.m.id));
+        const subtotal = lines.reduce((s, l) => s + l.m.price * l.qty, 0);
+        const service_ = pct(subtotal, 5);
+        const tax = pct(subtotal + service_, 10);
+        seq += 1;
+        const code = `FB${today.slice(2).replace(/-/g, '')}D${String(seq).padStart(4, '0')}`;
+        const id = Number(insO.run(code, r.branch_id, r.id, bk ? bk.id : null, bk ? bk.court_id : null, svc,
+          svc === 'dine_in' ? table || 'A1' : null, today, bk ? bk.start_hour : null,
+          bk ? bk.customer_name : names[i], bk ? bk.customer_phone : `08135500${String(1000 + seq).slice(1)}`,
+          notes, subtotal, service_, tax, subtotal + service_ + tax, status,
+          paid ? 'paid' : 'unpaid', paid, paid ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null)
+          .lastInsertRowid);
+        for (const l of lines) insI.run(id, l.m.id, l.m.name, l.qty, l.m.price, l.m.price * l.qty);
+      });
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return true;
+}
+
+module.exports = { seed, seedDemoBookings, seedDemoFnb, BRANCHES };

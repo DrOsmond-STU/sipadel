@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS menu_items (
   category TEXT NOT NULL,
   price INTEGER NOT NULL,
   description TEXT,
-  is_recommended INTEGER NOT NULL DEFAULT 0
+  is_recommended INTEGER NOT NULL DEFAULT 0,
+  is_available INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS equipment (
@@ -125,7 +126,57 @@ CREATE TABLE IF NOT EXISTS booking_equipment (
   unit_price INTEGER NOT NULL,
   subtotal INTEGER NOT NULL
 );
+
+-- Pesanan restoran (F&B): makan di tempat, antar ke lapangan, atau bawa pulang.
+CREATE TABLE IF NOT EXISTS fnb_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  restaurant_id INTEGER NOT NULL REFERENCES restaurants(id),
+  booking_id INTEGER REFERENCES bookings(id),
+  court_id INTEGER REFERENCES courts(id),
+  service_type TEXT NOT NULL CHECK (service_type IN ('dine_in','court','takeaway')),
+  table_no TEXT,
+  order_date TEXT NOT NULL,
+  serve_hour INTEGER,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  notes TEXT,
+  subtotal INTEGER NOT NULL,
+  service_charge INTEGER NOT NULL DEFAULT 0,
+  tax INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'received'
+    CHECK (status IN ('received','preparing','ready','served','cancelled')),
+  payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid','paid')),
+  payment_method TEXT,
+  paid_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  cancelled_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_fnb_branch_day ON fnb_orders(branch_id, order_date, status);
+CREATE INDEX IF NOT EXISTS idx_fnb_booking ON fnb_orders(booking_id);
+
+CREATE TABLE IF NOT EXISTS fnb_order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES fnb_orders(id) ON DELETE CASCADE,
+  menu_item_id INTEGER NOT NULL REFERENCES menu_items(id),
+  name TEXT NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  unit_price INTEGER NOT NULL,
+  subtotal INTEGER NOT NULL
+);
 `;
+
+/** Perubahan skema untuk basis data yang dibuat versi sebelumnya. */
+function migrate(db) {
+  const cols = db.prepare('PRAGMA table_info(menu_items)').all().map((c) => c.name);
+  if (!cols.includes('is_available')) {
+    db.exec('ALTER TABLE menu_items ADD COLUMN is_available INTEGER NOT NULL DEFAULT 1');
+  }
+}
 
 function openDatabase(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -133,6 +184,7 @@ function openDatabase(file) {
   db.exec('PRAGMA foreign_keys = ON;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 

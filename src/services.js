@@ -3,14 +3,8 @@ const crypto = require('node:crypto');
 const config = require('./config');
 const { transaction } = require('./db');
 const { nowParts, isValidDate, dayOfWeek, addDays, diffDays, hoursUntil } = require('./time');
-
-class AppError extends Error {
-  constructor(status, message, details) {
-    super(message);
-    this.status = status;
-    this.details = details;
-  }
-}
+const { AppError } = require('./errors');
+const { createFnbServices } = require('./fnb');
 
 /** Status yang "memakan" slot lapangan / pelatih / stok peralatan. */
 const BLOCKING_STATUSES = "('pending','paid','completed')";
@@ -35,10 +29,19 @@ function createServices(db) {
         AND b.start_hour < ? AND b.end_hour > ?`),
     expire: db.prepare(`UPDATE bookings SET status = 'expired'
       WHERE status = 'pending' AND created_at <= datetime('now', ?)`),
+    // Pesanan F&B "antar ke lapangan" yang belum diproses ikut batal bila booking-nya batal/hangus.
+    cancelOrphanFnb: db.prepare(`UPDATE fnb_orders SET status = 'cancelled', cancelled_at = datetime('now'),
+      updated_at = datetime('now')
+      WHERE status = 'received' AND booking_id IN (SELECT id FROM bookings WHERE status IN ('cancelled','expired'))`),
   };
+
+  // Fungsi di bawah dideklarasikan dengan `function`, jadi sudah bisa dipakai di sini (hoisting).
+  // eslint-disable-next-line no-use-before-define
+  const fnb = createFnbServices(db, { getBranch, normalizePhone, expireStaleBookings });
 
   function expireStaleBookings() {
     q.expire.run(`-${config.HOLD_MINUTES} minutes`);
+    q.cancelOrphanFnb.run();
   }
 
   function getBranch(slugOrId) {
@@ -149,7 +152,7 @@ function createServices(db) {
     const b = getBranch(slug);
     const restaurant = db.prepare('SELECT * FROM restaurants WHERE branch_id = ?').get(b.id) || null;
     if (restaurant) {
-      restaurant.menu = db.prepare('SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY category, id').all(restaurant.id);
+      restaurant.menu = db.prepare('SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY id').all(restaurant.id);
     }
     return {
       ...b,
@@ -380,6 +383,7 @@ function createServices(db) {
     if (b.status === 'pending') {
       b.expires_at = db.prepare("SELECT datetime(?, ?) AS t").get(b.created_at, `+${config.HOLD_MINUTES} minutes`).t;
     }
+    b.fnb_orders = fnb.fnbOrdersForBooking(id);
     return b;
   }
 
@@ -414,6 +418,7 @@ function createServices(db) {
       throw new AppError(409, `Booking berstatus "${b.status}", tidak dapat dibatalkan`);
     }
     db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(b.id);
+    q.cancelOrphanFnb.run();
     return getBookingById(b.id);
   }
 
@@ -441,9 +446,25 @@ function createServices(db) {
     const next7 = db.prepare(`SELECT date, COUNT(*) AS n FROM bookings
       WHERE date >= ? AND date < ? AND status IN ('pending','paid','completed') GROUP BY date ORDER BY date`)
       .all(d, addDays(d, 7));
+    const f = fnb.adminFnbSummary(d);
+    for (const row of perBranch) {
+      const x = f.per_branch.find((r) => r.id === row.id) || {};
+      row.fnb_orders = x.orders || 0;
+      row.fnb_active = x.active || 0;
+      row.fnb_revenue = x.revenue || 0;
+      row.fnb_unpaid = x.unpaid || 0;
+    }
     return {
       date: d,
       branches: perBranch,
+      fnb: {
+        orders: perBranch.reduce((s, r) => s + r.fnb_orders, 0),
+        active: perBranch.reduce((s, r) => s + r.fnb_active, 0),
+        revenue: perBranch.reduce((s, r) => s + r.fnb_revenue, 0),
+        unpaid: perBranch.reduce((s, r) => s + r.fnb_unpaid, 0),
+        month_revenue: f.month_revenue,
+        top_items: f.top_items,
+      },
       totals: {
         bookings: perBranch.reduce((s, r) => s + r.bookings, 0),
         revenue: perBranch.reduce((s, r) => s + r.revenue, 0),
@@ -495,6 +516,7 @@ function createServices(db) {
         .run(paymentMethod || 'kasir', b.id);
     } else if (status === 'cancelled') {
       db.prepare("UPDATE bookings SET status='cancelled', cancelled_at=datetime('now') WHERE id=?").run(b.id);
+      q.cancelOrphanFnb.run();
     } else {
       db.prepare('UPDATE bookings SET status=? WHERE id=?').run(status, b.id);
     }
@@ -502,6 +524,7 @@ function createServices(db) {
   }
 
   return {
+    ...fnb,
     listBranches, branchDetail, schedule, listEquipment, listCoaches,
     quote, createBooking, findBooking, payBooking, cancelBooking,
     adminSummary, adminListBookings, adminSetStatus,

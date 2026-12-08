@@ -17,4 +17,11 @@ module.exports = {
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'admin123',
   ADMIN_SESSION_HOURS: 12,
   PAYMENT_METHODS: ['qris', 'transfer_bca', 'transfer_mandiri', 'ewallet'],
+
+  /** Restoran (F&B): biaya layanan & pajak restoran (PB1) dalam persen. */
+  FNB_SERVICE_PCT: Number(process.env.FNB_SERVICE_PCT ?? 5),
+  FNB_TAX_PCT: Number(process.env.FNB_TAX_PCT ?? 10),
+  /** Batas satu pesanan F&B. */
+  FNB_MAX_LINES: 30,
+  FNB_MAX_QTY: 20,
 };

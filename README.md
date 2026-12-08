@@ -1,6 +1,6 @@
 # SiPadel — Sistem Informasi Padel
 
-Aplikasi web untuk bisnis padel multi-cabang: landing page, info cabang & fasilitas (termasuk restoran), jadwal lapangan real-time, booking lapangan online, sewa peralatan, dan sewa pelatih pendamping — plus dashboard admin.
+Aplikasi web untuk bisnis padel multi-cabang: landing page, info cabang & fasilitas (termasuk restoran), jadwal lapangan real-time, booking lapangan online, sewa peralatan, sewa pelatih pendamping, dan pemesanan restoran (F&B) — plus dashboard admin dengan papan dapur.
 
 ## Menjalankan
 
@@ -26,7 +26,9 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 | `CANCEL_MIN_HOURS` | `24` | Batas minimal pembatalan booking yang sudah dibayar |
 | `BOOKING_WINDOW_DAYS` | `30` | Booking maksimal N hari ke depan |
 | `PAYMENT_SIMULATION` | `true` | Tombol bayar simulasi (matikan setelah ada payment gateway) |
-| `SEED_DEMO_BOOKINGS` | `true` | Isi booking contoh 7 hari ke depan saat database baru |
+| `SEED_DEMO_BOOKINGS` | `true` | Isi booking contoh 7 hari ke depan saat database baru (+ pesanan restoran contoh hari ini) |
+| `FNB_SERVICE_PCT` | `5` | Biaya layanan restoran (% dari subtotal) |
+| `FNB_TAX_PCT` | `10` | Pajak restoran / PB1 (% dari subtotal + biaya layanan) |
 
 ## Halaman
 
@@ -39,8 +41,9 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 | `/booking` | Booking lapangan + pelatih + peralatan dalam satu checkout |
 | `/peralatan` | Katalog sewa peralatan + cek stok per jam |
 | `/pelatih` | Profil pelatih + cek ketersediaan |
-| `/cek-booking` | Cek status, bayar, batalkan booking (kode + no. HP) |
-| `/admin` | Dashboard: KPI, okupansi per cabang, daftar booking, ubah status |
+| `/restoran?c=kemang` | Menu restoran per cabang, keranjang, pesan makan di tempat / bawa pulang / antar ke lapangan |
+| `/cek-booking` | Cek status, bayar, batalkan booking (`SP…`) atau pesanan restoran (`FB…`) dengan kode + no. HP |
+| `/admin` | Dashboard: KPI, okupansi per cabang, daftar booking, papan dapur F&B, stok menu |
 
 ## Aturan bisnis yang sudah diterapkan
 
@@ -53,12 +56,23 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 - **Privasi**: jadwal publik tidak menampilkan nama pemesan; cek booking butuh kode + no. HP.
 - Status booking: `pending → paid → completed`, atau `cancelled` / `expired`.
 
+### Restoran (F&B)
+
+- **Cara penyajian**: makan di restoran (no. meja opsional), bawa pulang, atau **antar ke lapangan** — wajib kode booking lapangan aktif + no. HP yang sama.
+- **Waktu saji**: makan di tempat/bawa pulang hanya saat restoran buka. Antar ke lapangan disajikan pada jam mulai main (restoran harus buka di jam itu), atau segera bila sedang bermain.
+- **Harga**: subtotal + biaya layanan 5% + pajak restoran 10% (dihitung ulang di server).
+- **Status dapur**: `received → preparing → ready → served`, atau `cancelled`. Pembayaran terpisah: `unpaid / paid` (online simulasi atau di kasir).
+- Pelanggan hanya bisa membatalkan selama status masih `received`; pesanan `received` ikut batal bila booking lapangannya batal/kedaluwarsa.
+- **Menu habis**: admin mematikan menu di tab *Stok Menu*; menu tersebut tidak bisa dipesan.
+- Admin: papan dapur (3 kolom, auto-refresh 30 detik), daftar pesanan, tandai lunas, KPI & menu terlaris.
+
 ## Struktur
 
 ```
 server.js            entry point
 src/app.js           route Express (API publik & admin)
 src/services.js      logika bisnis: harga, ketersediaan, booking
+src/fnb.js           logika restoran: menu, pesanan, status dapur
 src/db.js            skema SQLite
 src/seed.js          data contoh cabang/lapangan/menu/pelatih/peralatan
 public/              frontend (HTML + CSS + JS tanpa build step)

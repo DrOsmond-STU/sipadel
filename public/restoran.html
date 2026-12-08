@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Restoran & Kafe — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="page-hero no-print">
+  <div class="container">
+    <span class="eyebrow">Restoran & Kafe</span>
+    <h1>Pesan Makanan & Minuman</h1>
+    <p>Makan di restoran, bawa pulang, atau diantar langsung ke lapangan saat Anda bermain — cukup sebutkan kode booking lapangan.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container">
+    <div id="result" class="hidden" style="max-width:760px;margin:0 auto"></div>
+
+    <div id="order-ui">
+      <div class="chips no-print" id="branch-chips" style="margin-bottom:1rem"></div>
+      <div class="booking-layout">
+        <div>
+          <div class="card" id="resto-info" style="margin-bottom:1rem"></div>
+          <div class="cat-bar"><div class="chips" id="cat-chips"></div></div>
+          <div id="menu"></div>
+        </div>
+
+        <aside id="cart-panel">
+          <form class="card summary" id="form" novalidate>
+            <h3>Pesanan Anda</h3>
+            <div id="cart-lines"></div>
+            <div id="cart-total"></div>
+
+            <div class="field" style="margin-top:1rem"><label>Cara penyajian</label>
+              <div class="optcards" id="service" style="grid-template-columns:1fr">
+                <label class="optcard"><input type="radio" name="service" value="dine_in"><div class="title">🍽️ Makan di restoran</div><div class="sub">Disajikan ke meja Anda</div></label>
+                <label class="optcard"><input type="radio" name="service" value="court"><div class="title">🎾 Antar ke lapangan</div><div class="sub">Untuk pemain yang sudah booking lapangan</div></label>
+                <label class="optcard"><input type="radio" name="service" value="takeaway"><div class="title">🛍️ Bawa pulang</div><div class="sub">Ambil di kasir restoran</div></label>
+              </div>
+            </div>
+            <div class="field hidden" id="table-wrap"><label for="table">No. meja (opsional)</label><input id="table" maxlength="10" placeholder="mis. 7"></div>
+            <div class="field hidden" id="booking-wrap">
+              <label for="booking">Kode booking lapangan *</label>
+              <input id="booking" maxlength="20" placeholder="mis. SP261210ABCDE" style="text-transform:uppercase">
+              <div class="hint">Gunakan nomor HP yang sama dengan saat booking. Pesanan diantar ke lapangan pada jam mulai main (atau segera bila sedang bermain).</div>
+            </div>
+            <div class="field"><label for="name">Nama *</label><input id="name" autocomplete="name" maxlength="80" required></div>
+            <div class="field"><label for="phone">No. HP / WhatsApp *</label><input id="phone" type="tel" autocomplete="tel" placeholder="08xxxxxxxxxx" required></div>
+            <div class="field"><label for="notes">Catatan untuk dapur</label><textarea id="notes" maxlength="300" placeholder="mis. tidak pedas, es dipisah"></textarea></div>
+            <div id="form-error"></div>
+            <button class="btn btn-primary btn-block btn-lg" id="submit" type="submit" disabled>Kirim Pesanan</button>
+            <p class="hint center" id="closed-hint"></p>
+          </form>
+        </aside>
+      </div>
+    </div>
+  </div>
+  <button class="cart-bar hidden no-print" id="cart-bar" type="button"><span id="cart-bar-count"></span><span id="cart-bar-total"></span></button>
+</main>
+<script src="/js/common.js"></script>
+<script src="/js/receipt.js"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh } = SP;
+  const $ = (id) => document.getElementById(id);
+  const branches = await api('/branches');
+
+  const state = {
+    branch: branches.some((b) => b.slug === SP.qs('c')) ? SP.qs('c') : branches[0].slug,
+    menu: null,
+    cat: 'all',
+    cart: {},
+    service: SP.qs('booking') ? 'court' : 'dine_in',
+  };
+  if (SP.qs('booking')) $('booking').value = SP.qs('booking').toUpperCase();
+  if (SP.qs('meja')) $('table').value = SP.qs('meja');
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('sipadel_customer') || '{}');
+    ['name', 'phone'].forEach((k) => { if (saved[k]) $(k).value = saved[k]; });
+  } catch { /* abaikan */ }
+
+  const cartKey = () => `sipadel_cart_${state.branch}`;
+  const loadCart = () => { try { state.cart = JSON.parse(localStorage.getItem(cartKey())) || {}; } catch { state.cart = {}; } };
+  const saveCart = () => localStorage.setItem(cartKey(), JSON.stringify(state.cart));
+  const itemById = (id) => state.menu.items.find((m) => m.id === Number(id));
+
+  function totals() {
+    const lines = Object.entries(state.cart).map(([id, qty]) => ({ m: itemById(id), qty })).filter((l) => l.m);
+    const subtotal = lines.reduce((s, l) => s + l.m.price * l.qty, 0);
+    const service = Math.round(subtotal * state.menu.service_pct / 100);
+    const tax = Math.round((subtotal + service) * state.menu.tax_pct / 100);
+    return { lines, subtotal, service, tax, total: subtotal + service + tax, count: lines.reduce((s, l) => s + l.qty, 0) };
+  }
+
+  function renderBranchChips() {
+    $('branch-chips').innerHTML = branches.map((b) =>
+      `<button type="button" class="chip ${b.slug === state.branch ? 'active' : ''}" data-slug="${esc(b.slug)}">${esc(b.name)}</button>`).join('');
+  }
+
+  function renderInfo() {
+    const r = state.menu.restaurant;
+    $('resto-info').innerHTML = `
+      <div class="resto-head">
+        <div><h2>${esc(r.name)}</h2><div class="small muted">${esc(state.menu.branch.name)} · ${hh(r.open_hour)}–${hh(r.close_hour)} WIB</div></div>
+        ${r.is_open_now ? '<span class="tag green">● Buka sekarang</span>' : '<span class="tag red">● Sedang tutup</span>'}
+      </div>
+      ${r.description ? `<p class="small muted" style="margin:.6rem 0 0">${esc(r.description)}</p>` : ''}
+      ${r.is_open_now ? '' : `<div class="alert alert-info" style="margin:.75rem 0 0">Restoran tutup saat ini. Anda tetap bisa memesan untuk <b>diantar ke lapangan</b> bila jam main Anda berada di jam buka restoran.</div>`}`;
+  }
+
+  function renderCats() {
+    const cats = ['all', ...state.menu.categories];
+    $('cat-chips').innerHTML = cats.map((c) =>
+      `<button type="button" class="chip ${c === state.cat ? 'active' : ''}" data-cat="${esc(c)}">${c === 'all' ? 'Semua' : esc(c)}</button>`).join('');
+  }
+
+  function qtyCtl(m, qty) {
+    if (!m.is_available) return '<span class="tag red">Habis</span>';
+    if (!qty) return `<button type="button" class="btn btn-outline btn-sm" data-add="${m.id}">+ Tambah</button>`;
+    return `<div class="qty" data-id="${m.id}"><button type="button" data-d="-1" aria-label="Kurangi">−</button><span>${qty}</span><button type="button" data-d="1" aria-label="Tambah">+</button></div>`;
+  }
+
+  function renderMenu() {
+    const groups = state.menu.categories.filter((c) => state.cat === 'all' || c === state.cat);
+    $('menu').innerHTML = groups.map((c) => `
+      <h3 style="margin:1.25rem 0 .75rem">${esc(c)}</h3>
+      <div class="menu-grid">${state.menu.items.filter((m) => m.category === c).map((m) => {
+        const qty = state.cart[m.id] || 0;
+        return `<div class="card dish ${m.is_available ? '' : 'soldout'} ${qty ? 'in-cart' : ''}">
+          <div class="pic">${m.is_recommended ? '<span class="tag amber">⭐ Rekomendasi</span>' : ''}${SP.dishIcon(m)}</div>
+          <div class="body">
+            <div class="name">${esc(m.name)}</div>
+            <div class="desc">${esc(m.description || '')}</div>
+            <div class="foot"><span class="price">${rupiah(m.price)}</span>${qtyCtl(m, qty)}</div>
+          </div></div>`;
+      }).join('')}</div>`).join('');
+  }
+
+  function renderCart() {
+    const t = totals();
+    $('cart-lines').innerHTML = t.lines.length ? t.lines.map((l) => `
+      <div class="cart-line">
+        <span>${SP.dishIcon(l.m)}</span>
+        <div class="n">${esc(l.m.name)}<small>${rupiah(l.m.price)}</small></div>
+        <div class="qty" data-id="${l.m.id}"><button type="button" data-d="-1" aria-label="Kurangi">−</button><span>${l.qty}</span><button type="button" data-d="1" aria-label="Tambah">+</button></div>
+      </div>`).join('') : '<p class="muted small">Keranjang masih kosong. Pilih menu di sebelah kiri.</p>';
+    $('cart-total').innerHTML = t.lines.length ? `
+      <div class="line" style="margin-top:.6rem"><span>Subtotal</span><span>${rupiah(t.subtotal)}</span></div>
+      <div class="line muted"><span>Biaya layanan ${state.menu.service_pct}%</span><span>${rupiah(t.service)}</span></div>
+      <div class="line muted"><span>Pajak restoran ${state.menu.tax_pct}%</span><span>${rupiah(t.tax)}</span></div>
+      <div class="line total"><span>Total</span><span>${rupiah(t.total)}</span></div>` : '';
+    $('cart-bar').classList.toggle('hidden', !t.count);
+    document.body.classList.toggle('has-cart-bar', !!t.count);
+    $('cart-bar-count').textContent = `🛒 ${t.count} item · Lihat pesanan`;
+    $('cart-bar-total').textContent = rupiah(t.total);
+    updateSubmit();
+  }
+
+  function renderService() {
+    $('service').querySelectorAll('.optcard').forEach((c) => {
+      const inp = c.querySelector('input');
+      inp.checked = inp.value === state.service;
+      c.classList.toggle('selected', inp.checked);
+    });
+    $('table-wrap').classList.toggle('hidden', state.service !== 'dine_in');
+    $('booking-wrap').classList.toggle('hidden', state.service !== 'court');
+    updateSubmit();
+  }
+
+  function updateSubmit() {
+    if (!state.menu) return;
+    const open = state.menu.restaurant.is_open_now;
+    const blocked = !open && state.service !== 'court';
+    $('submit').disabled = !totals().count || blocked;
+    $('closed-hint').textContent = blocked ? 'Restoran sedang tutup — hanya pesanan antar ke lapangan (untuk jam main nanti) yang bisa dikirim.' : '';
+  }
+
+  function changeQty(id, d) {
+    const m = itemById(id);
+    if (!m || !m.is_available) return;
+    const next = Math.max(0, Math.min(20, (state.cart[id] || 0) + d));
+    if (next) state.cart[id] = next; else delete state.cart[id];
+    saveCart(); renderMenu(); renderCart();
+  }
+
+  async function reload() {
+    renderBranchChips();
+    $('menu').innerHTML = SP.loadingHtml('Memuat menu…');
+    try {
+      state.menu = await api(`/branches/${state.branch}/menu`);
+      loadCart();
+      // Buang item yang sudah tidak ada / habis dari keranjang tersimpan.
+      for (const id of Object.keys(state.cart)) { const m = itemById(id); if (!m || !m.is_available) delete state.cart[id]; }
+      saveCart();
+      if (state.cat !== 'all' && !state.menu.categories.includes(state.cat)) state.cat = 'all';
+      if (!state.menu.restaurant.is_open_now && !SP.qs('booking') && state.service !== 'court') state.service = 'court';
+      renderInfo(); renderCats(); renderMenu(); renderCart(); renderService();
+    } catch (err) {
+      $('menu').innerHTML = SP.errorHtml(err);
+      $('resto-info').innerHTML = ''; $('cat-chips').innerHTML = '';
+    }
+  }
+
+  // ---------------- events
+  $('branch-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-slug]'); if (!b || b.dataset.slug === state.branch) return;
+    state.branch = b.dataset.slug; state.cat = 'all';
+    history.replaceState(null, '', `?c=${state.branch}`);
+    $('booking').value = '';
+    reload();
+  });
+  $('cat-chips').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-cat]'); if (!c) return;
+    state.cat = c.dataset.cat; renderCats(); renderMenu();
+  });
+  const qtyClick = (e) => {
+    const add = e.target.closest('[data-add]');
+    if (add) return changeQty(add.dataset.add, 1);
+    const btn = e.target.closest('button[data-d]');
+    if (btn) changeQty(btn.closest('.qty').dataset.id, Number(btn.dataset.d));
+  };
+  $('menu').addEventListener('click', qtyClick);
+  $('cart-lines').addEventListener('click', qtyClick);
+  $('service').addEventListener('change', (e) => { state.service = e.target.value; renderService(); });
+  $('cart-bar').addEventListener('click', () => $('cart-panel').scrollIntoView({ behavior: 'smooth' }));
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('submit');
+    btn.disabled = true; btn.textContent = 'Mengirim…';
+    $('form-error').innerHTML = '';
+    const body = {
+      branch: state.branch,
+      items: Object.entries(state.cart).map(([id, qty]) => ({ id: Number(id), qty })),
+      service_type: state.service,
+      table_no: state.service === 'dine_in' ? $('table').value.trim() : '',
+      booking_code: state.service === 'court' ? $('booking').value.trim().toUpperCase() : '',
+      customer_name: $('name').value.trim(),
+      customer_phone: $('phone').value.trim(),
+      notes: $('notes').value.trim(),
+    };
+    try {
+      const order = await api('/fnb/orders', { body });
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem('sipadel_customer') || '{}'); } catch { /* abaikan */ }
+      localStorage.setItem('sipadel_customer', JSON.stringify({ ...saved, name: body.customer_name, phone: body.customer_phone }));
+      SP.rememberBooking(order.code, body.customer_phone);
+      state.cart = {}; saveCart();
+      $('order-ui').classList.add('hidden');
+      $('cart-bar').classList.add('hidden');
+      document.body.classList.remove('has-cart-bar');
+      const result = $('result');
+      result.classList.remove('hidden');
+      result.insertAdjacentHTML('beforebegin', '<div class="alert alert-ok no-print" style="max-width:760px;margin:0 auto 1rem">✅ Pesanan terkirim ke dapur! Simpan kode pesanan Anda untuk memantau status.</div>');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      SP.renderFnbReceipt(result, order, body.customer_phone);
+    } catch (err) {
+      $('form-error').innerHTML = SP.errorHtml(err);
+      btn.textContent = 'Kirim Pesanan';
+      updateSubmit();
+      if (err.status === 409) reload(); // mungkin ada menu yang baru habis
+    }
+  });
+
+  reload();
+})();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const config = require('./config');
 const { openDatabase } = require('./db');
-const { seed, seedDemoBookings } = require('./seed');
+const { seed, seedDemoBookings, seedDemoFnb } = require('./seed');
 const { createServices, AppError } = require('./services');
 const { nowParts } = require('./time');
 
@@ -15,6 +15,7 @@ function createApp({
   const db = openDatabase(dbFile);
   const fresh = seed(db);
   if (fresh && demoBookings) seedDemoBookings(db, nowParts().date);
+  if (demoBookings) seedDemoFnb(db, nowParts().date);
   const svc = createServices(db);
   const app = express();
 
@@ -46,6 +47,8 @@ function createApp({
     peak_start_hour: config.PEAK_START_HOUR,
     payment_simulation: config.PAYMENT_SIMULATION,
     payment_methods: config.PAYMENT_METHODS,
+    fnb_service_pct: config.FNB_SERVICE_PCT,
+    fnb_tax_pct: config.FNB_TAX_PCT,
   })));
 
   api.get('/branches', wrap(() => svc.listBranches()));
@@ -66,6 +69,16 @@ function createApp({
   api.post('/bookings/lookup', wrap((req) => svc.findBooking(req.body?.code, req.body?.phone)));
   api.post('/bookings/:code/pay', wrap((req) => svc.payBooking(req.params.code, req.body?.phone, req.body?.method)));
   api.post('/bookings/:code/cancel', wrap((req) => svc.cancelBooking(req.params.code, req.body?.phone)));
+
+  // Restoran (F&B)
+  api.get('/branches/:slug/menu', wrap((req) => svc.fnbMenu(req.params.slug)));
+  api.post('/fnb/quote', wrap((req) => svc.fnbQuote(req.body || {})));
+  api.post('/fnb/orders', (req, res, next) => {
+    try { res.status(201).json(svc.fnbCreateOrder(req.body || {})); } catch (err) { next(err); }
+  });
+  api.post('/fnb/orders/lookup', wrap((req) => svc.fnbFindOrder(req.body?.code, req.body?.phone)));
+  api.post('/fnb/orders/:code/pay', wrap((req) => svc.fnbPayOrder(req.params.code, req.body?.phone, req.body?.method)));
+  api.post('/fnb/orders/:code/cancel', wrap((req) => svc.fnbCancelOrder(req.params.code, req.body?.phone)));
 
   // ---------------------------------------------------------------- admin API
   const sessions = new Map();
@@ -110,6 +123,12 @@ function createApp({
   api.get('/admin/bookings', requireAdmin, wrap((req) => svc.adminListBookings(req.query)));
   api.post('/admin/bookings/:id/status', requireAdmin,
     wrap((req) => svc.adminSetStatus(req.params.id, req.body?.status, req.body?.payment_method)));
+  api.get('/admin/fnb/orders', requireAdmin, wrap((req) => svc.adminFnbOrders(req.query)));
+  api.post('/admin/fnb/orders/:id/status', requireAdmin,
+    wrap((req) => svc.adminFnbSetStatus(req.params.id, req.body?.status, req.body?.payment_method)));
+  api.get('/admin/fnb/menu', requireAdmin, wrap((req) => svc.adminFnbMenu(req.query.branch)));
+  api.post('/admin/fnb/menu/:id', requireAdmin,
+    wrap((req) => svc.adminFnbSetAvailability(req.params.id, req.body?.is_available)));
 
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan' }));

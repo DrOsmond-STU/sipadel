@@ -14,7 +14,7 @@
     <!-- Login -->
     <form id="login" class="card hidden" style="max-width:420px;margin:4rem auto">
       <h2>Login Admin</h2>
-      <p class="muted small">Masuk untuk mengelola booking semua cabang.</p>
+      <p class="muted small">Masuk untuk mengelola booking dan pesanan restoran semua cabang.</p>
       <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
       <div id="login-err"></div>
       <button class="btn btn-primary btn-block">Masuk</button>
@@ -23,7 +23,7 @@
     <!-- Dashboard -->
     <div id="dash" class="hidden">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1.25rem">
-        <div><span class="eyebrow">Dashboard Admin</span><h1 style="font-size:1.8rem;margin:0">Operasional Booking</h1></div>
+        <div><span class="eyebrow">Dashboard Admin</span><h1 style="font-size:1.8rem;margin:0">Operasional SiPadel</h1></div>
         <div style="display:flex;gap:.5rem;align-items:center">
           <input type="date" id="day" style="width:auto">
           <button class="btn btn-outline btn-sm" id="refresh">↻ Muat ulang</button>
@@ -35,6 +35,31 @@
       <h3>Per cabang</h3>
       <div class="table-wrap" id="per-branch" style="margin-bottom:2rem"></div>
 
+      <div class="tabs" id="tabs">
+        <button class="active" data-tab="booking">📅 Booking Lapangan</button>
+        <button data-tab="fnb">🍽️ Pesanan Restoran <span class="tag amber" id="fnb-badge" style="margin-left:.25rem"></span></button>
+        <button data-tab="menu">📋 Stok Menu</button>
+      </div>
+
+      <!-- Tab: F&B -->
+      <div id="tab-fnb" class="hidden">
+        <div class="toolbar">
+          <div class="field"><label>Cabang</label><select id="o-branch"><option value="">Semua</option></select></div>
+          <div class="field"><label>Tampilan</label><select id="o-view"><option value="board">Papan dapur (aktif)</option><option value="list">Semua pesanan (daftar)</option><option value="unpaid">Belum dibayar</option></select></div>
+          <div class="field" style="flex:1"><label>Cari</label><input id="o-q" placeholder="Kode pesanan / booking / nama / no. HP"></div>
+        </div>
+        <p class="small muted" style="margin-top:-.5rem">Tanggal mengikuti pilihan di atas. Papan dapur diperbarui otomatis tiap 30 detik.</p>
+        <div id="fnb-top" class="small muted" style="margin-bottom:.75rem"></div>
+        <div id="orders"></div>
+      </div>
+
+      <!-- Tab: Menu -->
+      <div id="tab-menu" class="hidden">
+        <div class="toolbar"><div class="field"><label>Cabang</label><select id="m-branch"></select></div></div>
+        <div id="menu-admin"></div>
+      </div>
+
+      <div id="tab-booking">
       <h3>Daftar booking</h3>
       <div class="toolbar">
         <div class="field"><label>Cabang</label><select id="f-branch"><option value="">Semua</option></select></div>
@@ -44,6 +69,7 @@
         <div class="field" style="flex:1"><label>Cari</label><input id="f-q" placeholder="Kode / nama / no. HP"></div>
       </div>
       <div class="table-wrap" id="bookings"></div>
+      </div>
     </div>
   </div>
 </main>
@@ -86,15 +112,138 @@
       <div class="card"><span>Booking aktif — ${fmtDate(s.date, false)}</span><b>${s.totals.bookings}</b></div>
       <div class="card"><span>Pendapatan terbayar (hari itu)</span><b>${rupiah(s.totals.revenue)}</b></div>
       <div class="card"><span>Menunggu pembayaran</span><b style="color:var(--warn)">${s.totals.pending}</b></div>
-      <div class="card"><span>Pendapatan bulan ${s.date.slice(0, 7)}</span><b>${rupiah(s.totals.month_revenue)}</b></div>`;
-    $('per-branch').innerHTML = `<table class="data"><thead><tr><th>Cabang</th><th class="num">Booking</th><th class="num">Menunggu bayar</th><th class="num">Jam lapangan terisi</th><th class="num">Okupansi</th><th class="num">Pendapatan</th><th></th></tr></thead><tbody>
+      <div class="card"><span>Pendapatan bulan ${s.date.slice(0, 7)}</span><b>${rupiah(s.totals.month_revenue)}</b></div>
+      <div class="card"><span>Pesanan restoran (hari itu)</span><b>${s.fnb.orders}</b></div>
+      <div class="card"><span>Pesanan di dapur</span><b style="color:var(--primary)">${s.fnb.active}</b></div>
+      <div class="card"><span>Penjualan F&B terbayar</span><b>${rupiah(s.fnb.revenue)}</b></div>
+      <div class="card"><span>F&B belum dibayar</span><b style="color:var(--warn)">${rupiah(s.fnb.unpaid)}</b></div>`;
+    $('fnb-badge').textContent = s.fnb.active || '';
+    $('fnb-top').innerHTML = s.fnb.top_items.length ? '🔥 Terlaris hari itu: ' + s.fnb.top_items.map((t) => `${esc(t.name)} (${t.qty})`).join(', ') : '';
+    $('per-branch').innerHTML = `<table class="data"><thead><tr><th>Cabang</th><th class="num">Booking</th><th class="num">Menunggu bayar</th><th class="num">Jam lapangan terisi</th><th class="num">Okupansi</th><th class="num">Pendapatan lapangan</th><th class="num">Pesanan F&B</th><th class="num">Penjualan F&B</th><th></th></tr></thead><tbody>
       ${s.branches.map((b) => `<tr><td><b>${esc(b.name)}</b></td><td class="num">${b.bookings}</td><td class="num">${b.pending}</td><td class="num">${b.court_hours} jam</td>
         <td class="num"><div style="display:flex;align-items:center;gap:.5rem;justify-content:flex-end"><div style="width:80px;height:8px;background:var(--line);border-radius:4px;overflow:hidden"><div style="width:${b.occupancy}%;height:100%;background:var(--primary)"></div></div>${b.occupancy}%</div></td>
-        <td class="num">${rupiah(b.revenue)}</td><td><a class="btn btn-outline btn-sm" target="_blank" href="/jadwal?c=${esc(b.slug)}&date=${s.date}">Jadwal</a></td></tr>`).join('')}
+        <td class="num">${rupiah(b.revenue)}</td><td class="num">${b.fnb_orders}${b.fnb_active ? ` <span class="tag amber">${b.fnb_active} aktif</span>` : ''}</td><td class="num">${rupiah(b.fnb_revenue)}</td><td><a class="btn btn-outline btn-sm" target="_blank" href="/jadwal?c=${esc(b.slug)}&date=${s.date}">Jadwal</a></td></tr>`).join('')}
       </tbody></table>`;
     const sel = $('f-branch');
-    if (sel.options.length === 1) s.branches.forEach((b) => sel.add(new Option(b.name, b.slug)));
+    if (sel.options.length === 1) {
+      s.branches.forEach((b) => {
+        sel.add(new Option(b.name, b.slug));
+        $('o-branch').add(new Option(b.name, b.slug));
+        $('m-branch').add(new Option(b.name, b.slug));
+      });
+    }
   }
+
+  // ------------------------------------------------------------ F&B
+  let tab = 'booking';
+  const NEXT = {
+    received: [['preparing', 'Mulai siapkan', 'btn-primary']],
+    preparing: [['ready', 'Siap disajikan', 'btn-primary']],
+    ready: [['served', 'Sudah disajikan', 'btn-primary']],
+  };
+  const whereLabel = (o) => o.service_type === 'court' ? `🎾 ${esc(o.court_name || 'Lapangan')}${o.booking_code ? ` <span class="muted">(${esc(o.booking_code)})</span>` : ''}`
+    : o.service_type === 'dine_in' ? `🍽️ Dine-in${o.table_no ? ' · meja ' + esc(o.table_no) : ''}` : '🛍️ Bawa pulang';
+  const whenLabel = (o) => o.serve_hour != null ? `antar ${hh(o.serve_hour)}` : `pesan ${SP.parseUtc(o.created_at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })}`;
+  function orderActions(o) {
+    return `${(NEXT[o.status] || []).map(([st, l, c]) => `<button class="btn ${c} btn-sm" data-oid="${o.id}" data-os="${st}">${l}</button>`).join('')}
+      ${o.payment_status === 'unpaid' && o.status !== 'cancelled' ? `<button class="btn btn-outline btn-sm" data-oid="${o.id}" data-os="paid">Tandai lunas</button>` : ''}
+      ${['received', 'preparing'].includes(o.status) ? `<button class="btn btn-danger btn-sm" data-oid="${o.id}" data-os="cancelled">Batal</button>` : ''}`;
+  }
+  function ticket(o) {
+    return `<div class="ticket">
+      <div class="top"><b>${esc(o.code)}</b><span class="small muted">${whenLabel(o)}</span></div>
+      <div class="small">${whereLabel(o)} · ${esc(o.branch_name)}</div>
+      <ul>${(o.items_summary || '').split(', ').map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      ${o.notes ? `<div class="small">📝 ${esc(o.notes)}</div>` : ''}
+      <div class="small muted">${esc(o.customer_name)} · ${rupiah(o.total)} ${SP.payTag(o.payment_status)}</div>
+      <div class="acts">${orderActions(o)}</div></div>`;
+  }
+
+  async function loadOrders() {
+    const el = $('orders');
+    const view = $('o-view').value;
+    const p = new URLSearchParams({ date: $('day').value });
+    if ($('o-branch').value) p.set('branch', $('o-branch').value);
+    if ($('o-q').value.trim()) p.set('q', $('o-q').value.trim());
+    if (view === 'board') p.set('status', 'active');
+    if (view === 'unpaid') p.set('status', 'unpaid');
+    if (!el.innerHTML) el.innerHTML = SP.loadingHtml();
+    try {
+      const rows = await authed('/admin/fnb/orders?' + p);
+      if (view === 'board') {
+        const cols = [['received', '🧾 Pesanan masuk'], ['preparing', '👨‍🍳 Sedang disiapkan'], ['ready', '🛎️ Siap disajikan']];
+        el.innerHTML = `<div class="board">${cols.map(([st, label]) => {
+          const list = rows.filter((o) => o.status === st);
+          return `<div class="col"><h4>${label} <span class="tag">${list.length}</span></h4>
+            ${list.map(ticket).join('') || '<div class="small muted" style="padding:.25rem">Kosong</div>'}</div>`;
+        }).join('')}</div>`;
+        return;
+      }
+      if (!rows.length) { el.innerHTML = '<div class="empty">Belum ada pesanan untuk filter ini.</div>'; return; }
+      el.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Kode</th><th>Penyajian</th><th>Pesanan</th><th>Pemesan</th><th class="num">Total</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+        ${rows.map((o) => `<tr>
+          <td><b>${esc(o.code)}</b><div class="small muted">${fmtDateTime(o.created_at)}</div></td>
+          <td class="small">${whereLabel(o)}<div class="muted">${esc(o.branch_name)} · ${whenLabel(o)}</div></td>
+          <td class="small">${esc(o.items_summary || '')}${o.notes ? `<div>📝 ${esc(o.notes)}</div>` : ''}</td>
+          <td>${esc(o.customer_name)}<div class="small muted">${esc(o.customer_phone)}</div></td>
+          <td class="num">${rupiah(o.total)}${o.payment_method ? `<div class="small muted">${esc(SP.PAYMENT_LABEL[o.payment_method] || o.payment_method)}</div>` : ''}</td>
+          <td>${SP.fnbStatusTag(o.status)}<div style="margin-top:.25rem">${SP.payTag(o.payment_status)}</div></td>
+          <td style="white-space:nowrap">${orderActions(o)}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    } catch (err) { el.innerHTML = SP.errorHtml(err); }
+  }
+
+  async function loadMenuAdmin() {
+    const el = $('menu-admin');
+    if (!$('m-branch').value) { el.innerHTML = ''; return; }
+    el.innerHTML = SP.loadingHtml();
+    try {
+      const m = await authed('/admin/fnb/menu?branch=' + encodeURIComponent($('m-branch').value));
+      el.innerHTML = `<p class="small muted">${esc(m.restaurant.name)} · buka ${hh(m.restaurant.open_hour)}–${hh(m.restaurant.close_hour)}. Matikan sakelar bila menu habis — pelanggan tidak bisa memesannya sampai dinyalakan lagi.</p>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Menu</th><th>Kategori</th><th class="num">Harga</th><th>Tersedia</th></tr></thead><tbody>
+        ${m.items.map((i) => `<tr><td>${SP.dishIcon(i)} <b>${esc(i.name)}</b> ${i.is_recommended ? '<span class="tag amber">⭐</span>' : ''}</td><td>${esc(i.category)}</td><td class="num">${rupiah(i.price)}</td>
+          <td><label class="switch"><input type="checkbox" data-mid="${i.id}" ${i.is_available ? 'checked' : ''}><span></span></label>
+          <span class="small ${i.is_available ? '' : 'muted'}" style="margin-left:.4rem">${i.is_available ? 'Tersedia' : 'Habis'}</span></td></tr>`).join('')}
+        </tbody></table></div>`;
+    } catch (err) { el.innerHTML = SP.errorHtml(err); }
+  }
+
+  function setTab(t) {
+    tab = t;
+    $('tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+    ['booking', 'fnb', 'menu'].forEach((x) => $('tab-' + x).classList.toggle('hidden', x !== t));
+    if (t === 'fnb') loadOrders();
+    if (t === 'menu') loadMenuAdmin();
+  }
+  $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
+  $('orders').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-os]'); if (!btn) return;
+    const st = btn.dataset.os;
+    if (st === 'cancelled' && !confirm('Batalkan pesanan ini?')) return;
+    if (st === 'paid' && !confirm('Tandai pesanan ini LUNAS (dibayar di kasir)?')) return;
+    btn.disabled = true;
+    try {
+      await authed(`/admin/fnb/orders/${btn.dataset.oid}/status`, { status: st });
+      SP.toast(st === 'paid' ? 'Pembayaran dicatat' : `Status: ${SP.FNB_STATUS[st][0]}`);
+      loadOrders(); loadSummary().catch(() => {});
+    } catch (err) { SP.toast(err.message); btn.disabled = false; }
+  });
+  $('menu-admin').addEventListener('change', async (e) => {
+    const cb = e.target.closest('input[data-mid]'); if (!cb) return;
+    cb.disabled = true;
+    try {
+      const m = await authed(`/admin/fnb/menu/${cb.dataset.mid}`, { is_available: cb.checked });
+      SP.toast(`${m.name}: ${m.is_available ? 'tersedia' : 'habis'}`);
+      loadMenuAdmin();
+    } catch (err) { SP.toast(err.message); cb.checked = !cb.checked; cb.disabled = false; }
+  });
+  let oTimer;
+  $('o-q').addEventListener('input', () => { clearTimeout(oTimer); oTimer = setTimeout(loadOrders, 300); });
+  ['o-branch', 'o-view'].forEach((id) => $(id).addEventListener('change', () => { $('orders').innerHTML = ''; loadOrders(); }));
+  $('m-branch').addEventListener('change', loadMenuAdmin);
+  setInterval(() => {
+    if (token && tab === 'fnb' && $('o-view').value === 'board' && !document.hidden) { loadOrders(); loadSummary().catch(() => {}); }
+  }, 30000);
 
   async function loadBookings() {
     const el = $('bookings');
@@ -128,6 +277,8 @@
   async function loadAll() {
     try { await loadSummary(); } catch (err) { $('kpi').innerHTML = SP.errorHtml(err); }
     loadBookings();
+    if (tab === 'fnb') loadOrders();
+    if (tab === 'menu') loadMenuAdmin();
   }
 
   $('bookings').addEventListener('click', async (e) => {

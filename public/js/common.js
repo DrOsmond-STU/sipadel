@@ -8,7 +8,8 @@
     ['/jadwal', 'Jadwal'],
     ['/peralatan', 'Sewa Peralatan'],
     ['/pelatih', 'Pelatih'],
-    ['/cek-booking', 'Cek Booking'],
+    ['/restoran', 'Restoran'],
+    ['/cek-booking', 'Cek Pesanan'],
   ];
 
   const LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#c8f031" stroke-width="2.2" stroke-linecap="round"><ellipse cx="10" cy="9" rx="6.5" ry="7"/><path d="M14.5 14 20 20"/><circle cx="19" cy="6" r="1.8" fill="#c8f031" stroke="none"/></svg>';
@@ -101,6 +102,40 @@
     return `<span class="tag ${color}">${esc(label)}</span>`;
   }
 
+  /** Status dapur pesanan restoran (F&B). */
+  const FNB_STATUS = {
+    received: ['Pesanan diterima', 'amber', '🧾'],
+    preparing: ['Sedang disiapkan', 'blue', '👨‍🍳'],
+    ready: ['Siap disajikan', 'teal', '🛎️'],
+    served: ['Sudah disajikan', 'green', '✅'],
+    cancelled: ['Dibatalkan', 'red', '✖️'],
+  };
+  function fnbStatusTag(s) {
+    const [label, color] = FNB_STATUS[s] || [s, ''];
+    return `<span class="tag ${color}">${esc(label)}</span>`;
+  }
+  function payTag(p) {
+    return p === 'paid' ? '<span class="tag green">Lunas</span>' : '<span class="tag amber">Belum bayar</span>';
+  }
+  const SERVICE_LABEL = { dine_in: '🍽️ Makan di restoran', court: '🎾 Antar ke lapangan', takeaway: '🛍️ Bawa pulang' };
+
+  /** Ikon hidangan berdasarkan kategori/nama menu. */
+  function dishIcon(m) {
+    const t = `${m.category} ${m.name}`.toLowerCase();
+    // \b agar kata tidak cocok di tengah kata lain (mis. "latte" di "platter", "tea" di "steak").
+    const rules = [
+      [/\b(kopi|coffee|latte|espresso|cold brew|cappuccino)\b/, '☕'], [/\b(smoothie|jus|juice|shake)\b/, '🥤'], [/\b(teh|tea)\b/, '🍵'],
+      [/\b(kelapa|coconut)\b/, '🥥'], [/\b(mocktail|mojito|soda|lemonade)\b/, '🍹'], [/\b(air mineral|isotonic|water)\b/, '💧'],
+      [/\bsalad\b/, '🥗'], [/\b(toast|roti|sandwich)\b/, '🥪'], [/\b(fries|kentang)\b/, '🍟'], [/\b(pisang|banana)\b/, '🍌'],
+      [/\b(udang|shrimp|cumi|calamari|seafood|ikan|fish|poke|salmon)\b/, '🦐'], [/\b(mie|noodle|pasta)\b/, '🍜'],
+      [/\b(sapi|beef|bulgogi|burger|steak)\b/, '🍔'], [/\b(ayam|chicken|wings)\b/, '🍗'], [/\b(nasi|rice|bowl)\b/, '🍛'],
+      [/\b(tahu|tempe|gorengan|cireng|batagor|siomay)\b/, '🥟'], [/\b(minuman|minum|drink)\b/, '🥤'], [/\bsnack\b/, '🍿'],
+    ];
+    // Nama hidangan lebih spesifik daripada kategorinya.
+    for (const text of [m.name.toLowerCase(), t]) for (const [re, ico] of rules) if (re.test(text)) return ico;
+    return '🍽️';
+  }
+
   const PAYMENT_LABEL = {
     qris: 'QRIS', transfer_bca: 'Transfer BCA (Virtual Account)', transfer_mandiri: 'Transfer Mandiri (Virtual Account)',
     ewallet: 'E-Wallet (GoPay/OVO/DANA)', kasir: 'Bayar di kasir',
@@ -149,14 +184,15 @@
         <div class="cols">
           <div>
             <a href="/" class="brand" style="color:#fff"><span class="logo">${LOGO}</span><span>Si<b style="color:var(--accent)">Padel</b></span></a>
-            <p style="margin-top:1rem">Sistem Informasi Padel — booking lapangan, sewa peralatan, dan pelatih padel dalam satu tempat.</p>
+            <p style="margin-top:1rem">Sistem Informasi Padel — booking lapangan, sewa peralatan, pelatih, dan restoran dalam satu tempat.</p>
           </div>
           <div><h4>Layanan</h4>
             <a href="/booking">Booking Lapangan</a><a href="/peralatan">Sewa Peralatan</a>
-            <a href="/pelatih">Sewa Pelatih</a><a href="/jadwal">Jadwal Lapangan</a></div>
+            <a href="/pelatih">Sewa Pelatih</a><a href="/restoran">Pesan Makanan & Minuman</a>
+            <a href="/jadwal">Jadwal Lapangan</a></div>
           <div><h4>Informasi</h4>
             <a href="/cabang">Cabang & Fasilitas</a><a href="/#tentang">Tentang Padel</a>
-            <a href="/#faq">FAQ</a><a href="/cek-booking">Cek Booking</a></div>
+            <a href="/#faq">FAQ</a><a href="/cek-booking">Cek Booking / Pesanan</a></div>
           <div><h4>Kontak</h4>
             <a href="mailto:halo@sipadel.id">halo@sipadel.id</a><a href="/cabang">Lihat kontak tiap cabang</a>
             <a href="/admin">Login Admin</a></div>
@@ -171,5 +207,6 @@
   window.SP = {
     esc, rupiah, hh, fmtDate, addDays, parseUtc, fmtDateTime, api, getConfig, errorHtml, loadingHtml, toast, qs,
     statusTag, STATUS, PAYMENT_LABEL, initials, stars, DAYS, DAYS_SHORT, rememberBooking, myBookings,
+    FNB_STATUS, fnbStatusTag, payTag, SERVICE_LABEL, dishIcon,
   };
 })();
