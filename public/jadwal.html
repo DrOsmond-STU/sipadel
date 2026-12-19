@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jadwal Lapangan — SiPadel</title>
-  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=2">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
 <div class="page-hero">
   <div class="container">
     <span class="eyebrow">Jadwal Real-time</span>
     <h1>Jadwal Booking Lapangan</h1>
-    <p>Lihat slot kosong setiap lapangan dan ketersediaan pelatih per cabang. Klik slot biru untuk langsung booking.</p>
+    <p>Lihat slot kosong setiap lapangan dan ketersediaan pelatih per cabang. Klik slot magenta untuk langsung booking.</p>
   </div>
 </div>
 <main class="page-body">
@@ -26,23 +26,23 @@
 
     <h2 style="font-size:1.3rem">🎾 Lapangan</h2>
     <div class="legend">
-      <span><i style="background:var(--glass);border:1px solid var(--court)"></i>Tersedia (klik untuk booking)</span>
-      <span><i style="background:#EEF1F5;border:1px solid #C9D1DC"></i>Sudah dibooking</span>
-      <span><i style="background:#e2e8f0"></i>Sudah lewat</span>
+      <span><i class="l-avail"></i>Tersedia (klik untuk booking)</span>
+      <span><i class="l-booked"></i>Sudah dibooking</span>
+      <span><i class="l-past"></i>Sudah lewat</span>
       <span style="color:var(--warn);font-weight:700">● Jam peak</span>
     </div>
     <div class="sched-wrap" id="courts"></div>
 
     <h2 style="font-size:1.3rem;margin-top:2.5rem">🧑‍🏫 Ketersediaan Pelatih</h2>
     <div class="legend">
-      <span><i style="background:var(--glass);border:1px solid var(--court)"></i>Tersedia</span>
-      <span><i style="background:#EEF1F5;border:1px solid #C9D1DC"></i>Sedang melatih</span>
-      <span><i style="background:#f8fafc;border:1px solid var(--line)"></i>Tidak bertugas</span>
+      <span><i class="l-avail"></i>Tersedia</span>
+      <span><i class="l-booked"></i>Sedang melatih</span>
+      <span><i class="l-off"></i>Tidak bertugas</span>
     </div>
     <div class="sched-wrap" id="coaches"></div>
   </div>
 </main>
-<script src="/js/common.js?v=2"></script>
+<script src="/js/common.js?v=3"></script>
 <script>
 (async function () {
   const { api, esc, rupiah, hh, fmtDate, addDays, DAYS_SHORT } = SP;

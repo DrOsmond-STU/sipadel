@@ -9,8 +9,13 @@
     ['/peralatan', 'Sewa Peralatan'],
     ['/pelatih', 'Pelatih'],
     ['/restoran', 'Restoran'],
-    ['/cek-booking', 'Cek Pesanan'],
   ];
+
+  /** Teks besar bergaris di belakang judul halaman. */
+  const MARK = {
+    '/cabang': 'CABANG', '/cabang-detail': 'CABANG', '/jadwal': 'JADWAL', '/peralatan': 'ALAT', '/pelatih': 'PELATIH',
+    '/restoran': 'RESTO', '/booking': 'BOOKING', '/cek-booking': 'PESANAN', '/admin': 'ADMIN',
+  };
 
   const LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><ellipse cx="10" cy="9" rx="6.5" ry="7"/><path d="M14.5 14 20 20"/><circle cx="19" cy="6" r="1.8" fill="#E6F04A" stroke="none"/></svg>';
 
@@ -163,14 +168,19 @@
   function renderChrome() {
     const path = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/') || '/';
     const header = document.createElement('header');
-    header.className = 'site-header';
+    header.className = 'site-header' + (document.querySelector('.hero') ? ' over-hero' : '');
+    const hero = document.querySelector('.page-hero');
+    if (hero && !hero.dataset.mark && MARK[path]) hero.dataset.mark = MARK[path];
     header.innerHTML = `
       <div class="container bar">
         <a href="/" class="brand"><span class="logo">${LOGO}</span><span>Si<b>Padel</b></span></a>
         <button class="menu-toggle" aria-label="Buka menu">☰</button>
         <nav class="nav">
           ${NAV.map(([href, label]) => `<a href="${href}" class="${path === href ? 'active' : ''}">${label}</a>`).join('')}
-          <a href="/booking" class="btn btn-primary btn-sm">Booking Sekarang</a>
+          <span class="nav-cta">
+            <a href="/cek-booking" class="btn btn-outline">Cek Pesanan</a>
+            <a href="/booking" class="btn btn-primary">Booking</a>
+          </span>
         </nav>
       </div>`;
     document.body.prepend(header);
@@ -183,21 +193,22 @@
       <div class="container">
         <div class="cols">
           <div>
-            <a href="/" class="brand" style="color:#fff"><span class="logo">${LOGO}</span><span>Si<b style="color:#CFE0FF">Padel</b></span></a>
-            <p style="margin-top:1rem">Sistem Informasi Padel — booking lapangan, sewa peralatan, pelatih, dan restoran dalam satu tempat.</p>
+            <a href="/" class="brand"><span class="logo">${LOGO}</span><span>Si<b>Padel</b></span></a>
+            <p style="margin:1rem 0 0;max-width:30ch">Booking lapangan, sewa peralatan, pelatih, dan restoran padel dalam satu tempat.</p>
+            <div class="foot-cta"><a href="/booking" class="btn btn-accent">Booking lapangan</a><a href="/jadwal" class="btn btn-outline">Lihat jadwal</a></div>
           </div>
           <div><h4>Layanan</h4>
-            <a href="/booking">Booking Lapangan</a><a href="/peralatan">Sewa Peralatan</a>
-            <a href="/pelatih">Sewa Pelatih</a><a href="/restoran">Pesan Makanan & Minuman</a>
-            <a href="/jadwal">Jadwal Lapangan</a></div>
+            <a href="/booking">Booking lapangan</a><a href="/peralatan">Sewa peralatan</a>
+            <a href="/pelatih">Sewa pelatih</a><a href="/restoran">Pesan makanan &amp; minuman</a>
+            <a href="/jadwal">Jadwal lapangan</a></div>
           <div><h4>Informasi</h4>
-            <a href="/cabang">Cabang & Fasilitas</a><a href="/#tentang">Tentang Padel</a>
-            <a href="/#faq">FAQ</a><a href="/cek-booking">Cek Booking / Pesanan</a></div>
-          <div><h4>Kontak</h4>
-            <a href="mailto:halo@sipadel.id">halo@sipadel.id</a><a href="/cabang">Lihat kontak tiap cabang</a>
-            <a href="/admin">Login Admin</a></div>
+            <a href="/cabang">Cabang &amp; fasilitas</a><a href="/#tentang">Tentang padel</a>
+            <a href="/#faq">Pertanyaan umum</a><a href="/cek-booking">Cek booking / pesanan</a></div>
+          <div><h4>Hubungi kami</h4>
+            <a href="mailto:halo@sipadel.id">halo@sipadel.id</a><a href="/cabang">Kontak tiap cabang</a>
+            <a href="/admin">Login admin</a></div>
         </div>
-        <div class="copy">© ${new Date().getFullYear()} SiPadel. Data cabang, harga & pelatih pada aplikasi ini adalah contoh.</div>
+        <div class="copy"><span>© ${new Date().getFullYear()} SiPadel. Data cabang, harga &amp; pelatih di aplikasi ini adalah contoh.</span><span>Sistem Informasi Padel</span></div>
       </div>`;
     document.body.appendChild(footer);
   }

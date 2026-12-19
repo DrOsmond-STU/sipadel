@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Detail Cabang — SiPadel</title>
-  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=2">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
 <div class="page-hero branch-hero" id="hero">
@@ -14,7 +14,7 @@
 <main class="page-body">
   <div class="container" id="content"></div>
 </main>
-<script src="/js/common.js?v=2"></script>
+<script src="/js/common.js?v=3"></script>
 <script>
 (async function () {
   const { api, esc, rupiah, hh, DAYS_SHORT } = SP;
@@ -25,7 +25,7 @@
     const [b, cfg] = await Promise.all([api('/branches/' + encodeURIComponent(slug)), SP.getConfig()]);
     document.title = b.name + ' — SiPadel';
     const hero = document.getElementById('hero');
-    hero.style.background = `linear-gradient(135deg, ${b.color}, ${b.color}cc)`;
+    hero.style.background = `radial-gradient(700px 360px at 90% 0%, ${b.color}, transparent 70%), linear-gradient(160deg, #3A1A2B, #2A0A1C)`;
     const maps = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.address);
     hero.innerHTML = `
       <div class="container detail-head">
