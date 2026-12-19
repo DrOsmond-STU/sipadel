@@ -510,7 +510,7 @@ function createAccounting(db) {
 
   return {
     ACCOUNTS, accounts, sync, profitLoss, balanceSheet, cashFlow, trialBalance,
-    listJournals, createManualJournal, deleteManualJournal, seedDemoBooks, cashAccount,
+    listJournals, createManualJournal, deleteManualJournal, seedDemoBooks, cashAccount, post,
   };
 }
 

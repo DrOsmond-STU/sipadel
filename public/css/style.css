@@ -787,6 +787,7 @@ button.slot { font: inherit; font-size: .75rem; font-weight: 700; }
 .seg button { background: none; border: 0; color: var(--ink-2); font: inherit; font-size: .85rem; font-weight: 600; padding: .48rem .9rem; cursor: pointer; }
 .seg button.on { background: var(--pink); color: #fff; }
 .bo-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+.bo-grid2.wide-left { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
 .bo-bar { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: .5rem; }
 .acts { display: flex; gap: .4rem; flex-wrap: wrap; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
@@ -918,7 +919,7 @@ table.matrix td.c, table.matrix th.c { text-align: center; }
 table.matrix .yes { color: var(--ok); font-weight: 700; }
 table.matrix .no { color: #4A4146; }
 
-@media (max-width: 1100px) { .bo-grid2 { grid-template-columns: minmax(0, 1fr); } .form-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .bo-grid2, .bo-grid2.wide-left { grid-template-columns: minmax(0, 1fr); } .form-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) {
   .bo { grid-template-columns: 1fr; }
   .bo-side { position: sticky; top: 60px; height: auto; z-index: 20; padding: .5rem .5rem .4rem; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -956,7 +957,7 @@ table.matrix .no { color: #4A4146; }
 }
 .bo .kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .bo .kpi .card { min-width: 0; }
-.bo .kpi .card b { overflow-wrap: anywhere; }
+.bo .kpi .card b { overflow-wrap: anywhere; font-size: clamp(1.1rem, 1.55vw, 1.6rem); font-variant-numeric: tabular-nums; }
 @media (max-width: 800px) { .bo .kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bo .kpi .card { padding: .9rem; } .bo .kpi .card b { font-size: 1.15rem; } }
 .bo-main > #view { min-width: 0; }
 .bo-main .table-wrap, .bo-main .sched-wrap { max-width: 100%; }

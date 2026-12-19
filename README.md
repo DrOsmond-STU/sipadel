@@ -34,7 +34,7 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 | `WA_REMINDER_HOURS` | `3` | Pengingat WhatsApp dikirim N jam sebelum jadwal main |
 | `RESCHEDULE_MIN_HOURS` | `12` | Reschedule mandiri paling lambat N jam sebelum main |
 | `RESCHEDULE_MAX` | `1` | Maksimal reschedule mandiri per booking |
-| `SEED_DEMO_BOOKINGS` | `true` | Isi booking contoh 7 hari ke depan saat database baru (+ pesanan restoran contoh hari ini) |
+| `SEED_DEMO_BOOKINGS` | `true` | Mode demo: isi & terus perbarui data contoh di semua fitur (lihat *Data contoh*). Set `false` di produksi |
 | `SEED_DEMO_USERS` | ikut `SEED_DEMO_BOOKINGS` | Buat akun contoh tiap peran (lihat tabel peran). Set `false` di produksi |
 | `DEMO_STAFF_PASSWORD` | `demo1234` | Password akun contoh tersebut |
 | `FNB_SERVICE_PCT` | `5` | Biaya layanan restoran (% dari subtotal) |
@@ -101,7 +101,7 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 | Kasir | Satu cabang | Dashboard, kalender, walk-in, booking (tandai lunas/selesai/batal), transaksi, check-in, restoran, stok menu, WhatsApp |
 | Finance | Semua cabang | Laporan pendapatan, laporan keuangan, jurnal manual, refund, log aktivitas |
 
-Akun pertama: `admin` / `ADMIN_PASSWORD`. Mode demo menambah `manager.kemang`, `kasir.kemang`, `kasir.pik`, `finance` (password `DEMO_STAFF_PASSWORD`). **Nonaktifkan atau ganti password akun contoh sebelum dipakai sungguhan.** Setiap perubahan oleh staf tercatat di *Log aktivitas*.
+Akun pertama: `admin` / `ADMIN_PASSWORD`. Mode demo menambah `manager.kemang`, `manager.pik`, `manager.dago`, `kasir.kemang`, `kasir.pik`, `kasir.dago`, `finance` (password `DEMO_STAFF_PASSWORD`). **Nonaktifkan atau ganti password akun contoh sebelum dipakai sungguhan.** Setiap perubahan oleh staf tercatat di *Log aktivitas*.
 
 ### Fitur
 
@@ -118,7 +118,19 @@ Akun pertama: `admin` / `ADMIN_PASSWORD`. Mode demo menambah `manager.kemang`, `
 - **Jurnal otomatis basis kas** dari transaksi lunas: booking (Dr kas/bank, Cr pendapatan lapangan/pelatih/alat), restoran (Cr pendapatan F&B, service charge, hutang PB1), pembayaran yang masuk setelah pesanan hangus (Cr titipan pelanggan), refund. Pembayaran tunai/kasir masuk *Kas Tunai*, lainnya *Bank & Payment Gateway*.
 - **Jurnal manual** untuk gaji, listrik, sewa, pembelian aset, HPP/stock opname, setoran modal.
 - Laporan: **Laba rugi**, **Neraca** (dengan cek seimbang), **Arus kas** (metode langsung, dicocokkan dengan saldo kas), **Neraca saldo**, **Jurnal umum**; kolom per cabang + **Konsolidasi**. Tidak ada transaksi antar-cabang sehingga konsolidasi = penjumlahan cabang (tanpa eliminasi). Ekspor CSV & cetak.
-- Mode demo mengisi saldo awal tahun, ringkasan penjualan 2 bulan sebelumnya, dan beban bulanan (ditandai "data contoh"; bisa dihapus dari menu Jurnal umum).
+- Mode demo mengisi saldo awal tahun, ringkasan penjualan bulan-bulan sebelum data transaksi contoh, beban bulanan, HPP F&B, setoran PB1, dan bagi hasil pelatih (ditandai "data contoh"; bisa dihapus dari menu Jurnal umum).
+
+### Data contoh (mode demo)
+
+Saat `SEED_DEMO_BOOKINGS` aktif, `src/demo.js` mengisi semua fitur dengan data yang saling cocok, mulai awal bulan lalu sampai 14 hari ke depan, lalu memperbaruinya tiap 10 menit supaya hari ini terus "berjalan":
+
+- Booking online (keranjang multi-slot, QRIS & VA, pelatih, sewa alat, reschedule), pesanan menunggu bayar, hangus, dibatalkan, dan dibatalkan setelah lunas (sebagian sudah direfund, sebagian masih "perlu refund").
+- Walk-in kasir (tunai/EDC/QRIS/transfer), check-in e-tiket, booking selesai, beberapa tidak datang.
+- Pesanan restoran per jam (makan di tempat, antar ke lapangan, bawa pulang) dengan status dapur & pembayaran mengikuti waktu.
+- Maintenance rutin tiap Selasa pagi, turnamen Sabtu malam kedua tiap bulan, satu hari tutup, hari libur Natal & Tahun Baru.
+- Kotak keluar WhatsApp & log aktivitas staf untuk 3 hari terakhir.
+
+Nomor HP pelanggan contoh memakai awalan `0800` (bukan nomor seluler), jadi tidak ada WhatsApp yang terkirim ke orang sungguhan. **Matikan mode demo (`SEED_DEMO_BOOKINGS=false`, `SEED_DEMO_USERS=false`) dan mulai dengan database kosong sebelum dipakai untuk operasional sungguhan.**
 
 ## Struktur
 
@@ -129,6 +141,7 @@ src/services.js      logika bisnis: harga, ketersediaan, booking
 src/fnb.js           logika restoran: menu, pesanan, status dapur
 src/backoffice.js    back office: peran, master, kalender, blokir, walk-in, transaksi, laporan
 src/accounting.js    buku besar, jurnal otomatis, laba rugi, neraca, arus kas
+src/demo.js          data contoh mode demo (booking, walk-in, restoran, refund, jurnal)
 src/db.js            skema SQLite
 src/seed.js          data contoh cabang/lapangan/menu/pelatih/peralatan
 public/              frontend (HTML + CSS + JS tanpa build step)

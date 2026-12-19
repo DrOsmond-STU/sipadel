@@ -74,11 +74,11 @@ test('hak akses peran: menu & data dibatasi sesuai peran dan cabang', async () =
 });
 
 test('pengguna: owner membuat akun kasir baru; aturan peran & owner terakhir dijaga', async () => {
-  const bad = await call('/admin/users', { username: 'kasir.dago', name: 'Dedi', role: 'kasir', password: 'rahasia123' }, tok.owner);
+  const bad = await call('/admin/users', { username: 'kasir.dedi', name: 'Dedi', role: 'kasir', password: 'rahasia123' }, tok.owner);
   assert.equal(bad.status, 400); // kasir wajib cabang
-  const u = await call('/admin/users', { username: 'kasir.dago', name: 'Dedi', role: 'kasir', branch: 'dago', password: 'rahasia123' }, tok.owner);
+  const u = await call('/admin/users', { username: 'kasir.dedi', name: 'Dedi', role: 'kasir', branch: 'dago', password: 'rahasia123' }, tok.owner);
   assert.equal(u.status, 201, JSON.stringify(u.data));
-  const t = await login('kasir.dago', 'rahasia123');
+  const t = await login('kasir.dedi', 'rahasia123');
   assert.equal((await call('/admin/me', null, t)).data.user.branch.slug, 'dago');
   // Nonaktifkan → sesi langsung tidak berlaku.
   await call(`/admin/users/${u.data.id}`, { is_active: false }, tok.owner);
@@ -87,7 +87,7 @@ test('pengguna: owner membuat akun kasir baru; aturan peran & owner terakhir dij
   const owner = (await call('/admin/users', null, tok.owner)).data.find((x) => x.username === 'admin');
   assert.equal((await call(`/admin/users/${owner.id}`, { role: 'finance' }, tok.owner)).status, 409);
   const audit = await call('/admin/audit', null, tok.owner);
-  assert.ok(audit.data.some((a) => a.action === 'user.create' && a.entity === 'kasir.dago'));
+  assert.ok(audit.data.some((a) => a.action === 'user.create' && a.entity === 'kasir.dedi'));
 });
 
 test('master lapangan & tarif: tambah lapangan, ubah tarif, aturan peak cabang', async () => {

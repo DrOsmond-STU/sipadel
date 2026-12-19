@@ -206,12 +206,12 @@
         <div class="card"><span>Penjualan F&amp;B terbayar</span><b>${rupiah(s.fnb.revenue)}</b></div>
         <div class="card"><span>F&amp;B belum dibayar</span><b class="warn">${rupiah(s.fnb.unpaid)}</b></div>
       </div>
-      <div class="bo-grid2">
+      <div class="bo-grid2 wide-left">
         <section><h3>Per cabang</h3>
           <div class="table-wrap"><table class="data"><thead><tr><th>Cabang</th><th class="num">Booking</th><th class="num">Belum bayar</th><th class="num">Okupansi</th><th class="num">Pendapatan</th><th class="num">F&amp;B</th></tr></thead><tbody>
           ${s.branches.map((b) => `<tr><td><b>${esc(b.name)}</b></td><td class="num">${b.bookings}</td><td class="num">${b.pending}</td>
             <td class="num"><span class="meter"><i style="width:${Math.min(100, b.occupancy)}%"></i></span> ${b.occupancy}%</td>
-            <td class="num">${rupiah(b.revenue)}</td><td class="num">${rupiah(b.fnb_revenue)}${b.fnb_active ? ` <span class="tag amber">${b.fnb_active} aktif</span>` : ''}</td></tr>`).join('')}
+            <td class="num">${rupiah(b.revenue)}</td><td class="num">${rupiah(b.fnb_revenue)}${b.fnb_active ? `<br><span class="tag amber">${b.fnb_active} di dapur</span>` : ''}</td></tr>`).join('')}
           </tbody></table></div></section>
         <section><h3>Booking 7 hari ke depan</h3>
           <div class="card bars7">${s.next7.length ? s.next7.map((x) => `<div class="b7" title="${fmtDate(x.date)}: ${x.n} booking">
@@ -464,7 +464,8 @@
         <div class="card"><span>Perlu refund</span><b class="${r.totals.refund_due ? 'danger' : ''}">${rupiah(r.totals.refund_due)}</b><span class="small">sudah direfund ${rupiah(r.totals.refunded)}</span></div>`;
       const badge = $('badge-transaksi'); if (badge) badge.textContent = r.totals.refund_due ? '!' : '';
       if (!r.rows.length) { el.innerHTML = '<div class="empty">Tidak ada transaksi untuk filter ini.</div>'; return; }
-      el.innerHTML = `<table class="data"><thead><tr><th>Kode</th><th>Jenis</th><th>Waktu</th><th>Pelanggan</th><th>Cabang</th><th class="num">Nominal</th><th>Metode</th><th>Status</th><th></th></tr></thead><tbody>
+      const more = r.totals.count > r.rows.length ? `<p class="small muted" style="margin:0;padding:.75rem 1rem">Menampilkan ${r.rows.length} transaksi terbaru dari ${r.totals.count}. Persempit tanggal atau gunakan pencarian untuk melihat yang lain.</p>` : '';
+      el.innerHTML = `${more}<table class="data"><thead><tr><th>Kode</th><th>Jenis</th><th>Waktu</th><th>Pelanggan</th><th>Cabang</th><th class="num">Nominal</th><th>Metode</th><th>Status</th><th></th></tr></thead><tbody>
         ${r.rows.map((t) => `<tr>
           <td><b>${esc(t.code)}</b>${t.items > 1 ? `<div class="small muted">${t.items} slot</div>` : ''}</td>
           <td class="small">${TX_TYPE[t.type]}<div class="muted">${t.source === 'walkin' ? 'walk-in' : t.type === 'fnb' ? esc(SP.SERVICE_LABEL[t.source] || t.source || '') : 'online'}</div></td>

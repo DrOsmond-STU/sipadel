@@ -86,15 +86,18 @@ function createBackOffice(db, svc) {
 
   /** Akun contoh tiap peran (mode demo). Password sama: lihat README. */
   function seedDemoUsers() {
-    if (db.prepare("SELECT 1 FROM settings WHERE key = 'demo_users'").get()) return false;
+    if (db.prepare("SELECT 1 FROM settings WHERE key = 'demo_users_v2'").get()) return false;
     const br = (slug) => (db.prepare('SELECT id FROM branches WHERE slug = ?').get(slug) || {}).id || null;
     const pw = hashPassword(config.DEMO_STAFF_PASSWORD);
     const ins = db.prepare(`INSERT OR IGNORE INTO staff_users (username, name, role, branch_id, password_hash) VALUES (?,?,?,?,?)`);
     ins.run('manager.kemang', 'Maya (Manajer Kemang)', 'manager', br('kemang'), pw);
+    ins.run('manager.pik', 'Dimas (Manajer PIK)', 'manager', br('pik'), pw);
+    ins.run('manager.dago', 'Laras (Manajer Dago)', 'manager', br('dago'), pw);
     ins.run('kasir.kemang', 'Rudi (Kasir Kemang)', 'kasir', br('kemang'), pw);
     ins.run('kasir.pik', 'Sinta (Kasir PIK)', 'kasir', br('pik'), pw);
+    ins.run('kasir.dago', 'Asep (Kasir Dago)', 'kasir', br('dago'), pw);
     ins.run('finance', 'Fajar (Finance)', 'finance', null, pw);
-    db.prepare("INSERT INTO settings (key, value) VALUES ('demo_users', datetime('now'))").run();
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('demo_users_v2', datetime('now'))").run();
     return true;
   }
 
@@ -628,6 +631,8 @@ function createBackOffice(db, svc) {
     const f = isValidDate(from) ? from : addDays(nowParts().date, -6);
     const t = isValidDate(to) ? to : nowParts().date;
     const like = q ? `%${String(q).trim()}%` : null;
+    // Total dihitung dari semua transaksi pada periode; tabel hanya mengirim 500 terbaru.
+    const lim = 5000;
     const rows = [];
     if (!type || type === 'order') {
       const orders = db.prepare(`SELECT o.*, date(o.created_at, '+7 hours') AS tdate,
@@ -640,7 +645,7 @@ function createBackOffice(db, svc) {
         WHERE date(o.created_at, '+7 hours') BETWEEN ? AND ?
           AND EXISTS (SELECT 1 FROM bookings b WHERE b.order_id = o.id AND b.branch_id IN (${ids.join(',')}))
           ${like ? 'AND (o.code LIKE ? OR o.customer_name LIKE ? OR o.customer_phone LIKE ? OR EXISTS (SELECT 1 FROM bookings b WHERE b.order_id = o.id AND b.code LIKE ?))' : ''}
-        ORDER BY o.id DESC LIMIT 400`).all(...[f, t, ...(like ? [like, like, like, like] : [])]);
+        ORDER BY o.created_at DESC, o.id DESC LIMIT ${lim}`).all(...[f, t, ...(like ? [like, like, like, like] : [])]);
       for (const o of orders) {
         const deposit = db.prepare("SELECT COALESCE(SUM(amount),0) v FROM payments WHERE ref_type='order' AND ref_id = ? AND status='paid'").get(o.id).v;
         const cancelledPaid = db.prepare(`SELECT COALESCE(SUM(total_amount),0) v FROM bookings WHERE order_id = ? AND status = 'cancelled' AND paid_at IS NOT NULL`).get(o.id).v;
@@ -658,7 +663,7 @@ function createBackOffice(db, svc) {
       const singles = db.prepare(`SELECT b.*, br.name AS branch_name FROM bookings b JOIN branches br ON br.id = b.branch_id
         WHERE b.order_id IS NULL AND b.branch_id IN (${ids.join(',')}) AND date(b.created_at, '+7 hours') BETWEEN ? AND ?
           ${like ? 'AND (b.code LIKE ? OR b.customer_name LIKE ? OR b.customer_phone LIKE ?)' : ''}
-        ORDER BY b.id DESC LIMIT 400`).all(...[f, t, ...(like ? [like, like, like] : [])]);
+        ORDER BY b.created_at DESC, b.id DESC LIMIT ${lim}`).all(...[f, t, ...(like ? [like, like, like] : [])]);
       for (const b of singles) {
         const refunded = refundedFor('booking', b.id);
         rows.push({
@@ -673,7 +678,7 @@ function createBackOffice(db, svc) {
       const fnbRows = db.prepare(`SELECT o.*, br.name AS branch_name FROM fnb_orders o JOIN branches br ON br.id = o.branch_id
         WHERE o.branch_id IN (${ids.join(',')}) AND date(o.created_at, '+7 hours') BETWEEN ? AND ?
           ${like ? 'AND (o.code LIKE ? OR o.customer_name LIKE ? OR o.customer_phone LIKE ?)' : ''}
-        ORDER BY o.id DESC LIMIT 400`).all(...[f, t, ...(like ? [like, like, like] : [])]);
+        ORDER BY o.created_at DESC, o.id DESC LIMIT ${lim}`).all(...[f, t, ...(like ? [like, like, like] : [])]);
       for (const o of fnbRows) {
         const refunded = refundedFor('fnb', o.id);
         rows.push({

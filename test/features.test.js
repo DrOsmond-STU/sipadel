@@ -248,7 +248,9 @@ test('pengingat WhatsApp dikirim sekali, beberapa jam sebelum main', async () =>
   app.locals.db.prepare('UPDATE bookings SET date = ?, start_hour = ?, end_hour = ? WHERE code = ?')
     .run(now.date, now.hour + 2, now.hour + 3, o.bookings[0].code);
   const svc = app.locals.services;
-  assert.equal(svc.sendDueReminders(), 1);
+  // Booking dari test lain bisa ikut masuk jendela pengingat (tergantung jam saat test jalan).
+  assert.ok(svc.sendDueReminders() >= 1);
+  assert.ok(app.locals.db.prepare('SELECT reminder_sent_at FROM bookings WHERE code = ?').get(o.bookings[0].code).reminder_sent_at);
   assert.equal(svc.sendDueReminders(), 0);
   await tick();
   const wa = (await call(`/admin/notifications?ref=${o.bookings[0].code}`, null, adminToken)).data;

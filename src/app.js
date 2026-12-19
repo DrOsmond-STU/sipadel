@@ -3,9 +3,10 @@ const path = require('node:path');
 const express = require('express');
 const config = require('./config');
 const { openDatabase } = require('./db');
-const { seed, seedDemoBookings, seedDemoFnb } = require('./seed');
+const { seed } = require('./seed');
 const { createServices, AppError } = require('./services');
 const { createBackOffice } = require('./backoffice');
+const { createDemo } = require('./demo');
 const { nowParts } = require('./time');
 
 function createApp({
@@ -15,9 +16,7 @@ function createApp({
   fetchImpl,
 } = {}) {
   const db = openDatabase(dbFile);
-  const fresh = seed(db);
-  if (fresh && demoBookings) seedDemoBookings(db, nowParts().date);
-  if (demoBookings) seedDemoFnb(db, nowParts().date);
+  seed(db);
   const svc = createServices(db, { fetchImpl });
   if (background) svc.startBackground();
   const app = express();
@@ -117,7 +116,15 @@ function createApp({
   const bo = createBackOffice(db, svc);
   bo.ensureOwner();
   if (config.SEED_DEMO_USERS) bo.seedDemoUsers();
-  if (demoBookings) { bo.accounting.seedDemoBooks(nowParts().date); bo.seedDemoCalendar(nowParts().date); }
+  if (demoBookings) {
+    // Data contoh lengkap (booking, pembayaran, walk-in, restoran, refund, jurnal) yang terus berjalan.
+    bo.accounting.seedDemoBooks(nowParts().date);
+    bo.seedDemoCalendar(nowParts().date);
+    const demo = createDemo(db, svc, bo);
+    demo.fill();
+    if (background) demo.startBackground();
+    app.locals.demo = demo;
+  }
 
   const tokenOf = (req) => (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   api.post('/admin/login', wrap((req) => {
