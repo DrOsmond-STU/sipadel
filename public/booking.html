@@ -5,337 +5,486 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Booking Lapangan — SiPadel</title>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=3">
+  <link rel="stylesheet" href="/css/style.css?v=4">
 </head>
 <body>
-<div class="page-hero no-print">
+<div class="page-hero">
   <div class="container">
     <span class="eyebrow">Booking Online</span>
     <h1>Booking Lapangan Padel</h1>
-    <p>Pilih cabang dan waktu, pilih lapangan yang kosong, lalu tambahkan pelatih atau sewa peralatan bila perlu.</p>
+    <p>Pilih beberapa slot sekaligus — beda jam, beda lapangan, bahkan beda cabang — lalu bayar sekali lewat QRIS atau Virtual Account.</p>
   </div>
 </div>
 <main class="page-body">
   <div class="container">
-    <div id="result" class="hidden" style="max-width:760px;margin:0 auto"></div>
-
-    <form id="form" class="booking-layout" novalidate>
+    <div class="booking-layout">
       <div>
-        <!-- 1. Cabang & waktu -->
         <div class="card booking-step">
-          <h3><span class="num">1</span> Cabang & Waktu</h3>
-          <div class="field"><label>Cabang</label><div class="chips" id="branch-chips"></div></div>
-          <div class="row">
-            <div class="field"><label for="date">Tanggal main</label><input type="date" id="date" required></div>
-            <div class="field"><label for="start">Jam mulai</label><select id="start"></select></div>
-            <div class="field"><label for="duration">Durasi</label><select id="duration"></select></div>
+          <h3><span class="num">1</span> Cabang &amp; tanggal</h3>
+          <div class="chips" id="branch-chips"></div>
+          <div class="date-strip" id="dates" style="margin:1rem 0 0"></div>
+        </div>
+
+        <div class="card booking-step">
+          <div class="step-head">
+            <h3><span class="num">2</span> Pilih slot lapangan</h3>
+            <span class="live-badge" id="live" title="Jadwal diperbarui otomatis"><span class="pulse-dot"></span><span id="live-text">Live</span></span>
           </div>
-          <div class="hint" id="time-hint"></div>
-        </div>
-
-        <!-- 2. Lapangan -->
-        <div class="card booking-step">
-          <h3><span class="num">2</span> Pilih Lapangan</h3>
-          <div class="optcards" id="courts"></div>
-          <label style="display:flex;gap:.5rem;align-items:center;margin-top:1rem;font-weight:500">
-            <input type="checkbox" id="no-court" style="width:auto"> Saya hanya ingin sewa pelatih / peralatan (lapangan sudah dibooking)
-          </label>
-          <div class="field hidden" id="related-wrap" style="margin-top:.75rem">
-            <label for="related">Kode booking lapangan terkait (opsional)</label>
-            <input id="related" placeholder="mis. SP261210ABCDE" maxlength="20">
+          <p class="small muted" style="margin:.25rem 0 0">Ketuk slot untuk menambah ke keranjang, ketuk lagi untuk menghapus. Jam berurutan di lapangan yang sama otomatis menjadi satu booking (maks. 4 jam).</p>
+          <div id="pre-hint"></div>
+          <div class="legend">
+            <span><i class="l-avail"></i>Tersedia</span>
+            <span><i class="l-picked"></i>Di keranjang</span>
+            <span><i class="l-booked"></i>Terisi</span>
+            <span><i class="l-past"></i>Lewat</span>
+            <span style="color:var(--warn);font-weight:700">● Jam sibuk</span>
           </div>
+          <div class="sched-wrap" id="grid"></div>
+          <details class="solo" id="solo">
+            <summary>Sudah punya lapangan? Sewa pelatih atau alat saja</summary>
+            <div id="solo-body" style="margin-top:1rem"></div>
+          </details>
         </div>
 
-        <!-- 3. Pelatih -->
         <div class="card booking-step">
-          <h3><span class="num">3</span> Pelatih Pendamping <span class="tag">opsional</span></h3>
-          <div class="optcards" id="coaches"></div>
+          <h3><span class="num">3</span> Pelatih &amp; peralatan <span class="tag">opsional</span></h3>
+          <div id="extras"><p class="small muted" style="margin:0">Tambahkan slot lapangan dulu, lalu pilih pelatih pendamping atau sewa raket/bola untuk tiap booking.</p></div>
         </div>
 
-        <!-- 4. Peralatan -->
         <div class="card booking-step">
-          <h3><span class="num">4</span> Sewa Peralatan <span class="tag">opsional</span></h3>
-          <p class="small muted" style="margin:0">Harga per sesi booking. Stok yang ditampilkan sudah memperhitungkan sewa pemain lain di jam yang sama.</p>
-          <div id="equipment"></div>
-        </div>
-
-        <!-- 5. Data pemesan -->
-        <div class="card booking-step">
-          <h3><span class="num">5</span> Data Pemesan</h3>
+          <h3><span class="num">4</span> Data pemesan</h3>
           <div class="row">
             <div class="field"><label for="name">Nama lengkap *</label><input id="name" autocomplete="name" required maxlength="80"></div>
-            <div class="field"><label for="phone">No. HP / WhatsApp *</label><input id="phone" type="tel" autocomplete="tel" placeholder="08xxxxxxxxxx" required></div>
+            <div class="field"><label for="phone">No. WhatsApp *</label><input id="phone" type="tel" autocomplete="tel" placeholder="08xxxxxxxxxx" required></div>
           </div>
           <div class="row">
             <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email"></div>
-            <div class="field"><label for="players">Jumlah pemain</label>
+            <div class="field"><label for="players">Jumlah pemain per booking</label>
               <select id="players"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
           </div>
-          <div class="field"><label for="notes">Catatan</label><textarea id="notes" maxlength="500" placeholder="mis. butuh bola baru, pemula semua, dll."></textarea></div>
+          <div class="field"><label for="notes">Catatan</label><textarea id="notes" maxlength="500" placeholder="mis. pemula semua, butuh bola baru"></textarea></div>
+          <p class="small muted" style="margin:0">Instruksi pembayaran, e-tiket, dan pengingat jadwal dikirim ke nomor WhatsApp ini.</p>
         </div>
       </div>
 
-      <!-- Ringkasan -->
-      <aside>
+      <aside id="keranjang">
         <div class="card summary">
-          <h3>Ringkasan Booking</h3>
-          <div id="summary-info" class="small muted" style="margin-bottom:.75rem"></div>
-          <div id="summary-lines"><p class="muted small">Pilih lapangan, pelatih, atau peralatan.</p></div>
+          <div class="step-head"><h3 style="margin:0">Keranjang</h3><span class="tag" id="cart-n">0 booking</span></div>
+          <div id="cart-lines" style="margin-top:.75rem"></div>
           <div id="form-error"></div>
-          <button class="btn btn-primary btn-block btn-lg" id="submit" type="submit" disabled>Konfirmasi Booking</button>
+          <button class="btn btn-primary btn-block btn-lg" id="checkout" type="button" disabled>Lanjut ke pembayaran</button>
           <p class="hint center" id="hold-hint"></p>
         </div>
       </aside>
-    </form>
+    </div>
   </div>
 </main>
-<script src="/js/common.js?v=3"></script>
-<script src="/js/receipt.js?v=3"></script>
+<div class="mobile-cart-bar hidden" id="mbar">
+  <div><b id="mbar-n">0 booking</b><div class="small" id="mbar-total"></div></div>
+  <a href="#keranjang" class="btn btn-primary btn-sm">Lihat keranjang</a>
+</div>
+<script src="/js/common.js?v=4"></script>
 <script>
 (async function () {
-  const { api, esc, rupiah, hh, fmtDate, addDays } = SP;
+  const { api, esc, rupiah, hh, fmtDate, addDays, DAYS_SHORT, cart } = SP;
   const $ = (id) => document.getElementById(id);
   const cfg = await SP.getConfig();
   const branches = await api('/branches');
+  const MAX = cfg.max_duration;
 
   const state = {
     branch: branches.some((b) => b.slug === SP.qs('c')) ? SP.qs('c') : branches[0].slug,
-    date: SP.qs('date') || cfg.today,
+    date: SP.qs('date') && SP.qs('date') >= cfg.today ? SP.qs('date') : cfg.today,
+    schedule: null,
+    rev: null,
+    updated: 0,
+    quote: null,
+  };
+  // Pilihan bawaan dari halaman jadwal / pelatih / peralatan
+  const pre = {
     start: SP.qs('start') ? Number(SP.qs('start')) : null,
-    duration: 1,
     court: SP.qs('court') ? Number(SP.qs('court')) : null,
     coach: SP.qs('coach') ? Number(SP.qs('coach')) : null,
-    equipment: {},
-    noCourt: false,
-    schedule: null,
-    equipmentList: [],
+    equip: SP.qs('equip') ? Number(SP.qs('equip')) : null,
   };
-  const preEquip = SP.qs('equip') ? Number(SP.qs('equip')) : null;
-  if (state.date < cfg.today) state.date = cfg.today;
-  $('hold-hint').textContent = `Booking ditahan ${cfg.hold_minutes} menit sampai pembayaran selesai.`;
+  $('hold-hint').textContent = `Slot ditahan ${cfg.hold_minutes} menit setelah pesanan dibuat sampai pembayaran selesai.`;
 
-  // Isi ulang data pemesan dari kunjungan sebelumnya
   try {
     const saved = JSON.parse(localStorage.getItem('sipadel_customer') || '{}');
     ['name', 'phone', 'email'].forEach((k) => { if (saved[k]) $(k).value = saved[k]; });
   } catch { /* abaikan */ }
 
-  const branchObj = () => branches.find((b) => b.slug === state.branch);
-  const end = () => state.start + state.duration;
+  const branchObj = (slug = state.branch) => branches.find((b) => b.slug === slug);
 
-  $('date').min = cfg.today;
-  $('date').max = addDays(cfg.today, cfg.booking_window_days);
-  $('date').value = state.date;
-
-  function renderBranchChips() {
+  // ---------------------------------------------------------------- cabang & tanggal
+  function renderPickers() {
     $('branch-chips').innerHTML = branches.map((b) =>
       `<button type="button" class="chip ${b.slug === state.branch ? 'active' : ''}" data-slug="${esc(b.slug)}">${esc(b.name)}</button>`).join('');
+    const days = [];
+    for (let i = 0; i < 14; i++) days.push(addDays(cfg.today, i));
+    if (!days.includes(state.date)) days.push(state.date);
+    const inCart = new Set(cart.read().slots.filter((s) => s.branch === state.branch).map((s) => s.date));
+    $('dates').innerHTML = days.map((d) => {
+      const dt = new Date(d + 'T00:00:00Z');
+      return `<button type="button" data-date="${d}" class="${d === state.date ? 'active' : ''}">
+        <small>${d === cfg.today ? 'Hari ini' : DAYS_SHORT[dt.getUTCDay()]}</small><b>${dt.getUTCDate()}</b>${inCart.has(d) ? '<i class="dot" title="Ada slot di keranjang"></i>' : ''}</button>`;
+    }).join('');
   }
 
-  function renderTimeSelects() {
-    const b = branchObj();
+  // ---------------------------------------------------------------- grid slot
+  function renderGrid() {
     const s = state.schedule;
-    const pastHours = new Set(s ? s.courts.flatMap((c) => c.slots.filter((x) => x.status === 'past').map((x) => x.hour)) : []);
-    const opts = [];
-    for (let h = b.open_hour; h < b.close_hour; h++) {
-      opts.push(`<option value="${h}" ${pastHours.has(h) ? 'disabled' : ''}>${hh(h)}${pastHours.has(h) ? ' (lewat)' : ''}</option>`);
-    }
-    $('start').innerHTML = opts.join('');
-    const firstFree = [...Array(b.close_hour - b.open_hour).keys()].map((i) => i + b.open_hour).find((h) => !pastHours.has(h));
-    if (state.start === null || state.start < b.open_hour || state.start >= b.close_hour || pastHours.has(state.start)) {
-      state.start = firstFree ?? null;
-    }
-    if (state.start === null) {
-      $('time-hint').innerHTML = '<span style="color:var(--danger)">Semua jam pada tanggal ini sudah lewat. Pilih tanggal lain.</span>';
-      $('duration').innerHTML = '';
-      return;
-    }
-    $('start').value = state.start;
-    const maxDur = Math.min(cfg.max_duration, b.close_hour - state.start);
-    state.duration = Math.min(Math.max(state.duration, cfg.min_duration), maxDur);
-    $('duration').innerHTML = Array.from({ length: maxDur }, (_, i) => i + 1)
-      .map((d) => `<option value="${d}" ${d === state.duration ? 'selected' : ''}>${d} jam</option>`).join('');
-    $('time-hint').textContent = `${fmtDate(state.date)}, ${hh(state.start)}–${hh(end())} · Jam operasional ${b.name}: ${hh(b.open_hour)}–${hh(b.close_hour)}`;
-  }
-
-  const rangeFree = (slots) => {
-    for (let h = state.start; h < end(); h++) {
-      const sl = slots.find((x) => x.hour === h);
-      if (!sl || sl.status !== 'available') return false;
-    }
-    return true;
-  };
-
-  function renderCourts() {
-    const el = $('courts');
-    if (state.noCourt) { el.innerHTML = '<p class="muted small">Tanpa sewa lapangan.</p>'; return; }
-    if (state.start === null) { el.innerHTML = ''; return; }
-    el.innerHTML = state.schedule.courts.map((c) => {
-      const free = rangeFree(c.slots);
-      if (!free && state.court === c.id) state.court = null;
-      let price = 0;
-      for (let h = state.start; h < end(); h++) price += c.slots.find((x) => x.hour === h)?.price || 0;
-      return `<label class="optcard ${state.court === c.id ? 'selected' : ''} ${free ? '' : 'disabled'}">
-        <input type="radio" name="court" value="${c.id}" ${free ? '' : 'disabled'} ${state.court === c.id ? 'checked' : ''}>
-        <div class="title">${esc(c.name)}</div>
-        <div class="sub">${c.type === 'indoor' ? 'Indoor' : 'Outdoor'}</div>
-        <div style="margin-top:.4rem">${free ? `<span class="price">${rupiah(price)}</span>` : '<span class="tag red">Tidak tersedia</span>'}</div>
-      </label>`;
-    }).join('');
-  }
-
-  function renderCoaches() {
-    const el = $('coaches');
-    if (state.start === null) { el.innerHTML = ''; return; }
-    const none = `<label class="optcard ${state.coach === null ? 'selected' : ''}">
-      <input type="radio" name="coach" value="" ${state.coach === null ? 'checked' : ''}>
-      <div class="title">Tanpa pelatih</div><div class="sub">Main sendiri bersama teman</div></label>`;
-    el.innerHTML = none + state.schedule.coaches.map((c) => {
-      const free = rangeFree(c.slots);
-      if (!free && state.coach === c.id) state.coach = null;
-      const off = c.slots.filter((x) => x.hour >= state.start && x.hour < end()).some((x) => x.status === 'off');
-      return `<label class="optcard ${state.coach === c.id ? 'selected' : ''} ${free ? '' : 'disabled'}">
-        <input type="radio" name="coach" value="${c.id}" ${free ? '' : 'disabled'} ${state.coach === c.id ? 'checked' : ''}>
-        <div class="title">${esc(c.name)}</div>
-        <div class="sub">${esc(c.level)} · ${rupiah(c.price_per_hour)}/jam</div>
-        <div style="margin-top:.4rem">${free ? `<span class="price">${rupiah(c.price_per_hour * state.duration)}</span>` : `<span class="tag red">${off ? 'Tidak bertugas' : 'Sudah dipesan'}</span>`}</div>
-      </label>`;
-    }).join('');
-    // Pilihan "tanpa pelatih" bisa jadi tidak tercentang bila pelatih sebelumnya batal dipilih
-    if (state.coach === null) el.querySelector('input[name="coach"][value=""]').checked = true;
-    el.querySelectorAll('.optcard').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked));
-  }
-
-  function renderEquipment() {
-    const el = $('equipment');
-    if (state.start === null) { el.innerHTML = ''; return; }
-    el.innerHTML = state.equipmentList.map((e) => {
-      const qty = Math.min(state.equipment[e.id] || 0, e.available);
-      if (qty) state.equipment[e.id] = qty; else delete state.equipment[e.id];
-      return `<div class="eq-row">
-        <div class="ico">${esc(e.icon || '🎾')}</div>
-        <div class="info"><b>${esc(e.name)}</b><div class="small muted">${rupiah(e.price_per_session)} / sesi · tersedia ${e.available} dari ${e.stock}</div></div>
-        <div class="qty" data-id="${e.id}">
-          <button type="button" data-d="-1" aria-label="Kurangi">−</button><span>${qty}</span>
-          <button type="button" data-d="1" aria-label="Tambah" ${qty >= e.available ? 'disabled' : ''}>+</button>
-        </div></div>`;
-    }).join('');
-  }
-
-  let quoteSeq = 0;
-  async function updateQuote() {
-    const seq = ++quoteSeq;
-    const linesEl = $('summary-lines');
-    const b = branchObj();
-    $('summary-info').innerHTML = state.start === null ? '' :
-      `<b>${esc(b.name)}</b><br>${fmtDate(state.date)}<br>${hh(state.start)} – ${hh(end())} (${state.duration} jam)`;
-    const body = payload();
-    if (state.start === null || (!body.court_id && !body.coach_id && !body.equipment.length)) {
-      linesEl.innerHTML = '<p class="muted small">Pilih lapangan, pelatih, atau peralatan.</p>';
-      $('submit').disabled = true;
-      return;
-    }
-    try {
-      const qt = await api('/bookings/quote', { body });
-      if (seq !== quoteSeq) return;
-      linesEl.innerHTML = qt.lines.map((l) => `<div class="line"><span>${esc(l.label)}</span><span>${rupiah(l.amount)}</span></div>`).join('') +
-        `<div class="line total"><span>Total</span><span>${rupiah(qt.total)}</span></div>`;
-      $('submit').disabled = false;
-    } catch (err) {
-      if (seq !== quoteSeq) return;
-      linesEl.innerHTML = SP.errorHtml(err);
-      $('submit').disabled = true;
-    }
-  }
-
-  function payload() {
-    return {
-      branch: state.branch, date: state.date, start_hour: state.start, end_hour: state.start === null ? null : end(),
-      court_id: state.noCourt ? null : state.court,
-      coach_id: state.coach,
-      equipment: Object.entries(state.equipment).map(([id, qty]) => ({ id: Number(id), qty })),
-    };
-  }
-
-  async function reload() {
-    renderBranchChips();
-    ['courts', 'coaches', 'equipment'].forEach((id) => { $(id).innerHTML = SP.loadingHtml(); });
-    try {
-      state.schedule = await api(`/branches/${state.branch}/schedule?date=${state.date}`);
-      renderTimeSelects();
-      if (state.start !== null) {
-        state.equipmentList = await api(`/branches/${state.branch}/equipment?date=${state.date}&start=${state.start}&end=${end()}`);
-        if (preEquip && !Object.keys(state.equipment).length && state.equipmentList.some((e) => e.id === preEquip && e.available)) {
-          state.equipment[preEquip] = 1;
+    if (!s) return;
+    const picked = new Set(cart.read().slots.map(cart.key));
+    const peakOf = (h) => s.courts[0]?.slots.find((x) => x.hour === h)?.peak;
+    const head = `<thead><tr><th class="rowhead">Lapangan</th>${s.hours.map((h) => `<th class="${peakOf(h) ? 'peak' : ''}">${hh(h)}</th>`).join('')}</tr></thead>`;
+    $('grid').innerHTML = `<table class="sched">${head}<tbody>${s.courts.map((c) => `
+      <tr><th class="rowhead">${esc(c.name)}<small>${c.type === 'indoor' ? 'Indoor' : 'Outdoor'} · ${rupiah(c.price_per_hour)}–${rupiah(c.peak_price_per_hour)}</small></th>
+      ${c.slots.map((sl) => {
+        const k = cart.key({ branch: state.branch, date: state.date, court_id: c.id, hour: sl.hour });
+        if (picked.has(k)) {
+          const bad = sl.status !== 'available';
+          return `<td><button type="button" class="slot picked ${bad ? 'clash' : ''}" data-court="${c.id}" data-hour="${sl.hour}" aria-pressed="true"
+            title="${esc(c.name)} ${hh(sl.hour)} — ${bad ? 'sudah tidak tersedia, ketuk untuk menghapus' : 'di keranjang, ketuk untuk menghapus'}">${bad ? '!' : '✓'}</button></td>`;
         }
-      }
-      renderCourts(); renderCoaches(); renderEquipment();
-      updateQuote();
-    } catch (err) {
-      $('courts').innerHTML = SP.errorHtml(err);
-      $('coaches').innerHTML = ''; $('equipment').innerHTML = '';
+        if (sl.status === 'available') {
+          return `<td><button type="button" class="slot available" data-court="${c.id}" data-hour="${sl.hour}" aria-pressed="false"
+            title="${esc(c.name)} ${hh(sl.hour)} — ${rupiah(sl.price)}">${Math.round(sl.price / 1000)}rb</button></td>`;
+        }
+        return `<td><span class="slot ${sl.status}">${sl.status === 'booked' ? 'Terisi' : '–'}</span></td>`;
+      }).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+
+  async function loadSchedule(force) {
+    const s = await api(`/branches/${state.branch}/schedule?date=${state.date}`);
+    state.updated = Date.now();
+    updateLive();
+    if (!force && s.rev === state.rev) return;
+    const changed = state.rev && s.rev !== state.rev;
+    state.schedule = s; state.rev = s.rev;
+    renderGrid();
+    if (changed) quote(); // ada booking baru dari orang lain: cek ulang isi keranjang
+  }
+
+  function updateLive() {
+    $('live-text').textContent = state.updated ? `Live · ${SP.agoText(state.updated)}` : 'Live';
+  }
+  setInterval(updateLive, 5000);
+
+  async function changeView() {
+    state.rev = null;
+    renderPickers();
+    $('grid').innerHTML = SP.loadingHtml();
+    history.replaceState(null, '', `?c=${state.branch}&date=${state.date}${location.hash}`);
+    try { await loadSchedule(true); } catch (err) { $('grid').innerHTML = SP.errorHtml(err); }
+    renderSolo();
+  }
+
+  $('grid').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-court]'); if (!btn) return;
+    const court = state.schedule.courts.find((c) => c.id === Number(btn.dataset.court));
+    const sl = court.slots.find((x) => x.hour === Number(btn.dataset.hour));
+    const slot = { branch: state.branch, branch_name: branchObj().name, date: state.date, court_id: court.id, court_name: court.name, hour: sl.hour, price: sl.price };
+    const added = cart.toggle(slot);
+    if (added && (pre.coach || pre.equip)) attachPreselect(slot);
+    SP.toast(added ? `${court.name} ${hh(sl.hour)} ditambahkan` : `${court.name} ${hh(sl.hour)} dihapus`);
+  });
+
+  function attachPreselect(slot) {
+    const g = cart.groups(MAX).find((x) => x.branch === slot.branch && x.date === slot.date && x.court_id === slot.court_id && slot.hour >= x.start_hour && slot.hour < x.end_hour);
+    if (!g) return;
+    const ex = { ...g.extras };
+    if (pre.coach) ex.coach_id = pre.coach;
+    if (pre.equip) ex.equipment = { ...(ex.equipment || {}), [pre.equip]: Math.max(1, (ex.equipment || {})[pre.equip] || 0) };
+    pre.coach = null; pre.equip = null;
+    $('pre-hint').innerHTML = '';
+    cart.setExtras(g.extraKey, ex);
+  }
+
+  // ---------------------------------------------------------------- pelatih & alat per booking
+  const extraCache = new Map();
+  async function extraOptions(g) {
+    const k = `${g.branch}|${g.date}|${g.start_hour}|${g.end_hour}`;
+    if (!extraCache.has(k)) {
+      extraCache.set(k, Promise.all([
+        api(`/coaches?branch=${g.branch}&date=${g.date}&start=${g.start_hour}&end=${g.end_hour}`),
+        api(`/branches/${g.branch}/equipment?date=${g.date}&start=${g.start_hour}&end=${g.end_hour}`),
+      ]).catch((err) => { extraCache.delete(k); throw err; }));
+    }
+    return extraCache.get(k);
+  }
+  const openExtras = new Set();
+
+  async function renderExtras() {
+    const groups = cart.groups(MAX);
+    const el = $('extras');
+    if (!groups.length) {
+      el.innerHTML = '<p class="small muted" style="margin:0">Tambahkan slot lapangan dulu, lalu pilih pelatih pendamping atau sewa raket/bola untuk tiap booking.</p>';
+      return;
+    }
+    el.innerHTML = groups.map((g, i) => `
+      <div class="extra-item" data-i="${i}">
+        <button type="button" class="extra-toggle" data-toggle="${esc(g.extraKey)}" aria-expanded="${openExtras.has(g.extraKey)}">
+          <span class="extra-title"><b>${esc(g.court_name)} · ${hh(g.start_hour)}–${hh(g.end_hour)}</b><small>${esc(g.branch_name)} · ${fmtDate(g.date)}</small></span>
+          <span class="extra-sum" data-sum="${esc(g.extraKey)}">${g.extras.coach_id || Object.keys(g.extras.equipment || {}).length ? '…' : '+ Pelatih / alat'}</span>
+        </button>
+        <div class="extra-body ${openExtras.has(g.extraKey) ? '' : 'hidden'}" data-body="${esc(g.extraKey)}"></div>
+      </div>`).join('');
+    for (const g of groups) {
+      fillExtraSummary(g);
+      if (openExtras.has(g.extraKey)) fillExtraBody(g);
     }
   }
 
-  // ---------------- events
-  $('branch-chips').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-slug]'); if (!b || b.dataset.slug === state.branch) return;
-    state.branch = b.dataset.slug; state.court = null; state.coach = null; state.equipment = {}; state.start = null;
-    reload();
+  async function fillExtraSummary(g) {
+    const sum = $('extras').querySelector(`[data-sum="${CSS.escape(g.extraKey)}"]`);
+    if (!sum || (!g.extras.coach_id && !Object.keys(g.extras.equipment || {}).length)) return;
+    try {
+      const [coaches, eq] = await extraOptions(g);
+      const parts = [];
+      const c = coaches.find((x) => x.id === g.extras.coach_id);
+      if (c) parts.push(c.name.replace(/^Coach\s+/i, 'Coach '));
+      for (const [id, qty] of Object.entries(g.extras.equipment || {})) {
+        const e = eq.find((x) => x.id === Number(id)); if (e) parts.push(`${e.name} ×${qty}`);
+      }
+      sum.textContent = parts.join(' · ') || '+ Pelatih / alat';
+      sum.classList.add('on');
+    } catch { /* biarkan */ }
+  }
+
+  async function fillExtraBody(g) {
+    const body = $('extras').querySelector(`[data-body="${CSS.escape(g.extraKey)}"]`);
+    if (!body) return;
+    body.innerHTML = SP.loadingHtml();
+    try {
+      const [coaches, eq] = await extraOptions(g);
+      const sel = g.extras;
+      body.innerHTML = `
+        <div class="field"><label>Pelatih pendamping</label>
+          <select data-coach="${esc(g.extraKey)}"><option value="">Tanpa pelatih</option>
+          ${coaches.map((c) => `<option value="${c.id}" ${sel.coach_id === c.id ? 'selected' : ''} ${c.available || sel.coach_id === c.id ? '' : 'disabled'}>${esc(c.name)} — ${esc(c.level)} · ${rupiah(c.price_per_hour)}/jam${c.available ? '' : ' (tidak tersedia)'}</option>`).join('')}
+          </select></div>
+        <div class="small muted" style="margin-bottom:.25rem">Sewa peralatan (per booking)</div>
+        ${eq.map((e) => {
+          const qty = (sel.equipment || {})[e.id] || 0;
+          return `<div class="eq-row"><div class="ico">${esc(e.icon || '🎾')}</div>
+            <div class="info"><b>${esc(e.name)}</b><div class="small muted">${rupiah(e.price_per_session)} · tersedia ${e.available}</div></div>
+            <div class="qty" data-eq="${e.id}" data-key="${esc(g.extraKey)}"><button type="button" data-d="-1" aria-label="Kurangi">−</button><span>${qty}</span>
+            <button type="button" data-d="1" aria-label="Tambah" ${qty >= e.available ? 'disabled' : ''}>+</button></div></div>`;
+        }).join('')}`;
+    } catch (err) { body.innerHTML = SP.errorHtml(err); }
+  }
+
+  $('extras').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle]');
+    if (t) {
+      const k = t.dataset.toggle;
+      if (openExtras.has(k)) openExtras.delete(k); else openExtras.add(k);
+      renderExtras();
+      return;
+    }
+    const b = e.target.closest('.qty button[data-d]');
+    if (b) {
+      const box = b.closest('.qty');
+      const g = cart.groups(MAX).find((x) => x.extraKey === box.dataset.key);
+      const ex = { ...g.extras, equipment: { ...(g.extras.equipment || {}) } };
+      const id = box.dataset.eq;
+      const next = Math.max(0, (ex.equipment[id] || 0) + Number(b.dataset.d));
+      if (next) ex.equipment[id] = next; else delete ex.equipment[id];
+      cart.setExtras(g.extraKey, ex);
+    }
   });
-  $('date').addEventListener('change', () => { if ($('date').value) { state.date = $('date').value; reload(); } });
-  $('start').addEventListener('change', () => { state.start = Number($('start').value); reload(); });
-  $('duration').addEventListener('change', () => { state.duration = Number($('duration').value); reload(); });
-  $('courts').addEventListener('change', (e) => { state.court = Number(e.target.value); renderCourts(); updateQuote(); });
-  $('coaches').addEventListener('change', (e) => { state.coach = e.target.value ? Number(e.target.value) : null; renderCoaches(); updateQuote(); });
-  $('equipment').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-d]'); if (!btn) return;
-    const id = Number(btn.closest('.qty').dataset.id);
-    const item = state.equipmentList.find((x) => x.id === id);
-    const next = Math.max(0, Math.min(item.available, (state.equipment[id] || 0) + Number(btn.dataset.d)));
-    if (next) state.equipment[id] = next; else delete state.equipment[id];
-    renderEquipment(); updateQuote();
-  });
-  $('no-court').addEventListener('change', () => {
-    state.noCourt = $('no-court').checked;
-    $('related-wrap').classList.toggle('hidden', !state.noCourt);
-    renderCourts(); updateQuote();
+  $('extras').addEventListener('change', (e) => {
+    const s = e.target.closest('select[data-coach]'); if (!s) return;
+    const g = cart.groups(MAX).find((x) => x.extraKey === s.dataset.coach);
+    cart.setExtras(g.extraKey, { ...g.extras, coach_id: s.value ? Number(s.value) : null });
   });
 
-  $('form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = $('submit');
-    btn.disabled = true;
-    btn.textContent = 'Memproses…';
-    $('form-error').innerHTML = '';
-    const body = {
-      ...payload(),
-      customer_name: $('name').value.trim(),
-      customer_phone: $('phone').value.trim(),
-      customer_email: $('email').value.trim(),
-      players: Number($('players').value),
-      notes: $('notes').value.trim(),
-      related_code: state.noCourt ? $('related').value.trim() : '',
-    };
+  // ---------------------------------------------------------------- sewa tanpa lapangan
+  const solo = { start: null, dur: 1, coach: '', eq: {} };
+  async function renderSolo() {
+    if (!$('solo').open) return;
+    const b = branchObj();
+    const past = new Set(state.schedule ? state.schedule.courts[0]?.slots.filter((x) => x.status === 'past').map((x) => x.hour) : []);
+    const hours = []; for (let h = b.open_hour; h < b.close_hour; h++) if (!past.has(h)) hours.push(h);
+    if (!hours.length) { $('solo-body').innerHTML = '<p class="small muted">Semua jam pada tanggal ini sudah lewat.</p>'; return; }
+    if (!hours.includes(solo.start)) solo.start = pre.start && hours.includes(pre.start) ? pre.start : hours[0];
+    const maxDur = Math.min(MAX, b.close_hour - solo.start);
+    solo.dur = Math.min(solo.dur, maxDur);
+    const g = { branch: state.branch, date: state.date, start_hour: solo.start, end_hour: solo.start + solo.dur };
+    $('solo-body').innerHTML = `<div class="row">
+        <div class="field"><label for="solo-start">Jam mulai</label><select id="solo-start">${hours.map((h) => `<option value="${h}" ${h === solo.start ? 'selected' : ''}>${hh(h)}</option>`).join('')}</select></div>
+        <div class="field"><label for="solo-dur">Durasi</label><select id="solo-dur">${Array.from({ length: maxDur }, (_, i) => `<option value="${i + 1}" ${i + 1 === solo.dur ? 'selected' : ''}>${i + 1} jam</option>`).join('')}</select></div>
+      </div><div id="solo-opts">${SP.loadingHtml()}</div>
+      <div class="field"><label for="solo-ref">Kode booking lapangan (opsional)</label><input id="solo-ref" maxlength="20" placeholder="mis. SP261210ABCDE"></div>
+      <button type="button" class="btn btn-outline" id="solo-add">Tambah ke keranjang</button>`;
     try {
-      const booking = await api('/bookings', { body });
-      localStorage.setItem('sipadel_customer', JSON.stringify({ name: body.customer_name, phone: body.customer_phone, email: body.customer_email }));
-      SP.rememberBooking(booking.code, body.customer_phone);
-      $('form').classList.add('hidden');
-      const result = $('result');
-      result.classList.remove('hidden');
-      result.insertAdjacentHTML('beforebegin', '<div class="alert alert-ok no-print" style="max-width:760px;margin:0 auto 1rem">✅ Booking berhasil dibuat! Simpan kode booking Anda.</div>');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      SP.renderReceipt(result, booking, body.customer_phone);
+      const [coaches, eq] = await extraOptions(g);
+      if (!solo.coach && pre.coach && coaches.some((c) => c.id === pre.coach && c.available)) solo.coach = String(pre.coach);
+      if (pre.equip && !Object.keys(solo.eq).length) solo.eq[pre.equip] = 1;
+      $('solo-opts').innerHTML = `<div class="field"><label for="solo-coach">Pelatih</label><select id="solo-coach"><option value="">Tanpa pelatih</option>
+        ${coaches.map((c) => `<option value="${c.id}" ${String(c.id) === solo.coach ? 'selected' : ''} ${c.available ? '' : 'disabled'}>${esc(c.name)} · ${rupiah(c.price_per_hour)}/jam${c.available ? '' : ' (tidak tersedia)'}</option>`).join('')}</select></div>
+        ${eq.map((e) => `<div class="eq-row"><div class="ico">${esc(e.icon || '🎾')}</div><div class="info"><b>${esc(e.name)}</b><div class="small muted">${rupiah(e.price_per_session)} · tersedia ${e.available}</div></div>
+          <div class="qty" data-solo-eq="${e.id}" data-max="${e.available}"><button type="button" data-d="-1" aria-label="Kurangi">−</button><span>${solo.eq[e.id] || 0}</span><button type="button" data-d="1" aria-label="Tambah">+</button></div></div>`).join('')}`;
+    } catch (err) { $('solo-opts').innerHTML = SP.errorHtml(err); }
+  }
+  $('solo').addEventListener('toggle', renderSolo);
+  $('solo-body').addEventListener('change', (e) => {
+    if (e.target.id === 'solo-start') { solo.start = Number(e.target.value); renderSolo(); }
+    if (e.target.id === 'solo-dur') { solo.dur = Number(e.target.value); renderSolo(); }
+    if (e.target.id === 'solo-coach') solo.coach = e.target.value;
+  });
+  $('solo-body').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-solo-eq] button');
+    if (b) {
+      const box = b.closest('[data-solo-eq]');
+      const id = box.dataset.soloEq;
+      const next = Math.max(0, Math.min(Number(box.dataset.max), (solo.eq[id] || 0) + Number(b.dataset.d)));
+      if (next) solo.eq[id] = next; else delete solo.eq[id];
+      box.querySelector('span').textContent = next;
+      return;
+    }
+    if (e.target.id === 'solo-add') {
+      if (!solo.coach && !Object.keys(solo.eq).length) { SP.toast('Pilih pelatih atau peralatan dulu'); return; }
+      const c = cart.read();
+      c.solo.push({
+        branch: state.branch, branch_name: branchObj().name, date: state.date, start_hour: solo.start, end_hour: solo.start + solo.dur,
+        coach_id: solo.coach ? Number(solo.coach) : null, coach_name: solo.coach ? $('solo-coach').selectedOptions[0].textContent.split(' · ')[0] : null,
+        equipment: { ...solo.eq }, related_code: $('solo-ref').value.trim().toUpperCase(),
+      });
+      cart.write(c);
+      solo.coach = ''; solo.eq = {}; pre.coach = null; pre.equip = null;
+      $('solo').open = false;
+      SP.toast('Ditambahkan ke keranjang');
+    }
+  });
+
+  // ---------------------------------------------------------------- keranjang & harga
+  let quoteSeq = 0;
+  let quoteTimer;
+  function quote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(runQuote, 200); }
+
+  async function runQuote() {
+    const seq = ++quoteSeq;
+    const items = cart.items(MAX);
+    renderCart(null);
+    if (!items.length) return;
+    try {
+      const q = await api('/cart/quote', { body: { items } });
+      if (seq !== quoteSeq) return;
+      state.quote = q;
+      renderCart(q);
+    } catch (err) {
+      if (seq !== quoteSeq) return;
+      $('cart-lines').innerHTML = SP.errorHtml(err);
+    }
+  }
+
+  function renderCart(q) {
+    const groups = cart.groups(MAX);
+    const soloItems = cart.read().solo;
+    const n = groups.length + soloItems.length;
+    $('cart-n').textContent = `${n} booking`;
+    $('mbar').classList.toggle('hidden', !n);
+    $('mbar-n').textContent = `${n} booking`;
+    if (!n) {
+      $('cart-lines').innerHTML = '<div class="cart-empty"><b>Keranjang masih kosong</b><span class="small muted">Ketuk slot magenta di jadwal untuk menambahkan.</span></div>';
+      $('checkout').disabled = true;
+      $('mbar-total').textContent = '';
+      return;
+    }
+    const rows = [
+      ...groups.map((g, i) => ({ kind: 'g', i, title: g.court_name, sub: `${g.branch_name} · ${fmtDate(g.date)}`, time: `${hh(g.start_hour)}–${hh(g.end_hour)}`, est: g.price })),
+      ...soloItems.map((x, i) => ({ kind: 's', i, title: x.coach_name || 'Sewa peralatan', sub: `${x.branch_name} · ${fmtDate(x.date)} · tanpa lapangan`, time: `${hh(x.start_hour)}–${hh(x.end_hour)}`, est: null })),
+    ];
+    $('cart-lines').innerHTML = rows.map((r, idx) => {
+      const res = q && q.items[idx];
+      const err = res && !res.ok;
+      return `<div class="cart-item ${err ? 'bad' : ''}">
+        <div class="ci-main"><b>${esc(r.title)}</b><span class="small muted">${esc(r.sub)}</span><span class="ci-time">${r.time}</span>
+          ${res && res.ok ? res.lines.filter((l) => l.type !== 'court').map((l) => `<span class="small muted">+ ${esc(l.label)}</span>`).join('') : ''}
+          ${err ? `<span class="small ci-err">${esc((res.details && res.details[0]) || res.error)}</span>` : ''}</div>
+        <div class="ci-side"><span class="ci-price">${res && res.ok ? rupiah(res.total) : r.est ? rupiah(r.est) : '…'}</span>
+          <button type="button" class="ci-del" data-del="${r.kind}${r.i}" aria-label="Hapus dari keranjang">✕</button></div></div>`;
+    }).join('') + (q ? `<div class="line total"><span>Total</span><span>${rupiah(q.total)}</span></div>` : '')
+      + (q && !q.ok ? '<div class="alert alert-warn" style="margin-top:.75rem">Ada slot yang sudah tidak tersedia. Hapus slot bertanda merah untuk melanjutkan.</div>' : '');
+    $('checkout').disabled = !q || !q.ok;
+    $('mbar-total').textContent = q ? rupiah(q.total) : '';
+  }
+
+  $('cart-lines').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    const kind = b.dataset.del[0];
+    const i = Number(b.dataset.del.slice(1));
+    const c = cart.read();
+    if (kind === 's') { c.solo.splice(i, 1); cart.write(c); return; }
+    const g = cart.groups(MAX)[i];
+    c.slots = c.slots.filter((s) => !(s.branch === g.branch && s.date === g.date && s.court_id === g.court_id && s.hour >= g.start_hour && s.hour < g.end_hour));
+    delete c.extras[g.extraKey];
+    cart.write(c);
+  });
+
+  document.addEventListener('sp-cart', () => { renderGrid(); renderPickers(); renderExtras(); quote(); });
+
+  // ---------------------------------------------------------------- checkout
+  $('checkout').addEventListener('click', async () => {
+    const btn = $('checkout');
+    $('form-error').innerHTML = '';
+    const name = $('name').value.trim();
+    const phone = $('phone').value.trim();
+    if (name.length < 2 || !phone) {
+      $('form-error').innerHTML = '<div class="alert alert-error">Isi nama dan nomor WhatsApp pemesan dulu (langkah 4).</div>';
+      $(name.length < 2 ? 'name' : 'phone').focus();
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Membuat pesanan…';
+    const players = Number($('players').value);
+    const notes = $('notes').value.trim();
+    try {
+      const order = await api('/orders', { body: {
+        items: cart.items(MAX).map((it) => ({ ...it, players, notes })),
+        customer_name: name, customer_phone: phone, customer_email: $('email').value.trim(),
+      } });
+      localStorage.setItem('sipadel_customer', JSON.stringify({ name, phone, email: $('email').value.trim() }));
+      SP.rememberBooking(order.code, phone);
+      cart.clear();
+      location.href = order.url;
     } catch (err) {
       $('form-error').innerHTML = SP.errorHtml(err);
       btn.disabled = false;
-      btn.textContent = 'Konfirmasi Booking';
-      if (err.status === 409) reload(); // slot keburu diambil orang lain → segarkan ketersediaan
+      btn.textContent = 'Lanjut ke pembayaran';
+      if (err.status === 409) { loadSchedule(true); runQuote(); }
     }
   });
 
-  reload();
+  // ---------------------------------------------------------------- events & mulai
+  $('branch-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-slug]'); if (!b || b.dataset.slug === state.branch) return;
+    state.branch = b.dataset.slug; changeView();
+  });
+  $('dates').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-date]'); if (!b) return;
+    state.date = b.dataset.date; changeView();
+  });
+
+  await changeView();
+  // Slot dari tautan jadwal (?court=&start=) langsung masuk keranjang
+  if (pre.court && pre.start !== null && state.schedule) {
+    const court = state.schedule.courts.find((c) => c.id === pre.court);
+    const sl = court && court.slots.find((x) => x.hour === pre.start);
+    if (sl && sl.status === 'available') {
+      const slot = { branch: state.branch, branch_name: branchObj().name, date: state.date, court_id: court.id, court_name: court.name, hour: sl.hour, price: sl.price };
+      if (!cart.has(slot)) cart.toggle(slot);
+      if (pre.coach || pre.equip) attachPreselect(slot);
+    }
+  } else if (pre.coach || pre.equip) {
+    $('pre-hint').innerHTML = `<div class="alert alert-info" style="margin:.75rem 0 0">${pre.coach ? 'Pelatih' : 'Peralatan'} pilihan Anda akan ditambahkan ke slot lapangan pertama yang Anda ketuk. Sudah punya lapangan? Buka “Sewa pelatih atau alat saja” di bawah.</div>`;
+  }
+  history.replaceState(null, '', `?c=${state.branch}&date=${state.date}${location.hash}`);
+  renderExtras();
+  quote();
+  SP.live(() => loadSchedule(false), 10000);
 })();
 </script>
 </body>

@@ -111,7 +111,81 @@ CREATE TABLE IF NOT EXISTS bookings (
   payment_method TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   paid_at TEXT,
+  cancelled_at TEXT,
+  order_id INTEGER REFERENCES orders(id),
+  ticket_token TEXT,
+  reschedule_count INTEGER NOT NULL DEFAULT 0,
+  rescheduled_at TEXT,
+  checked_in_at TEXT,
+  reminder_sent_at TEXT
+);
+
+-- Satu checkout keranjang = satu pesanan (order) berisi satu atau lebih booking, dibayar sekaligus.
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  access_token TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  customer_email TEXT,
+  total_amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','cancelled','expired')),
+  payment_method TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  paid_at TEXT,
   cancelled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at);
+
+-- Tagihan ke payment gateway (QRIS / Virtual Account). Satu pesanan bisa punya beberapa
+-- percobaan (mis. ganti metode); hanya satu yang berstatus 'paid'.
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ref_type TEXT NOT NULL CHECK (ref_type IN ('order','fnb')),
+  ref_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  method TEXT NOT NULL,
+  external_id TEXT NOT NULL UNIQUE,
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','expired','cancelled','failed')),
+  qr_string TEXT,
+  va_number TEXT,
+  bank TEXT,
+  biller_code TEXT,
+  provider_ref TEXT,
+  expires_at TEXT NOT NULL,
+  raw TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  paid_at TEXT,
+  checked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payments_ref ON payments(ref_type, ref_id);
+
+-- Kotak keluar notifikasi WhatsApp.
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel TEXT NOT NULL DEFAULT 'whatsapp',
+  event TEXT NOT NULL,
+  ref_code TEXT,
+  to_phone TEXT NOT NULL,
+  body TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed','logged')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status, id);
+
+-- Riwayat perubahan booking (reschedule, check-in, pembayaran terlambat, dll).
+CREATE TABLE IF NOT EXISTS booking_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_bookings_slot ON bookings(branch_id, date, status);
@@ -176,6 +250,20 @@ function migrate(db) {
   if (!cols.includes('is_available')) {
     db.exec('ALTER TABLE menu_items ADD COLUMN is_available INTEGER NOT NULL DEFAULT 1');
   }
+  const bcols = db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name);
+  const add = {
+    order_id: 'INTEGER REFERENCES orders(id)',
+    ticket_token: 'TEXT',
+    reschedule_count: 'INTEGER NOT NULL DEFAULT 0',
+    rescheduled_at: 'TEXT',
+    checked_in_at: 'TEXT',
+    reminder_sent_at: 'TEXT',
+  };
+  for (const [col, def] of Object.entries(add)) {
+    if (!bcols.includes(col)) db.exec(`ALTER TABLE bookings ADD COLUMN ${col} ${def}`);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_bookings_order ON bookings(order_id)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_ticket ON bookings(ticket_token)');
 }
 
 function openDatabase(file) {

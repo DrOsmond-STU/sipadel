@@ -14,10 +14,6 @@
     for (const e of b.equipment) items.push([`${e.icon || ''} ${e.name} × ${e.qty}`, e.subtotal]);
 
     const payable = b.status === 'pending';
-    const methods = cfg.payment_methods.map((m, i) => `
-      <label class="optcard ${i === 0 ? 'selected' : ''}" style="margin:0">
-        <input type="radio" name="pm" value="${m}" ${i === 0 ? 'checked' : ''}><span class="title">${esc(PAYMENT_LABEL[m] || m)}</span>
-      </label>`).join('');
 
     el.innerHTML = `
       <div class="card">
@@ -26,7 +22,8 @@
         </div>
         <div class="code-box" style="margin-bottom:1.25rem">${esc(b.code)}</div>
         ${payable ? `<div class="alert alert-warn">Selesaikan pembayaran sebelum <b id="exp-at">${fmtDateTime(b.expires_at)}</b> (<span id="countdown">…</span>). Jika lewat, booking otomatis batal dan slot dilepas.</div>` : ''}
-        ${b.status === 'paid' ? '<div class="alert alert-ok">Pembayaran diterima. Tunjukkan kode booking ini di kasir saat datang. Datang 15 menit lebih awal untuk pemanasan 💪</div>' : ''}
+        ${b.status === 'paid' ? `<div class="alert alert-ok">Pembayaran diterima. Tunjukkan e-tiket (kode QR) di kasir saat datang.${b.checked_in_at ? ' Sudah check-in.' : ''}</div>` : ''}
+        ${b.order_code ? `<p class="small muted" style="margin-top:-.25rem">Bagian dari pesanan <b>${esc(b.order_code)}</b>${b.reschedule_count ? ` · sudah di-reschedule ${b.reschedule_count}×` : ''}</p>` : ''}
         <dl class="kv">
           <dt>Cabang</dt><dd>${esc(b.branch_name)}<div class="small muted" style="font-weight:400">${esc(b.branch_address)}</div></dd>
           <dt>Tanggal</dt><dd>${fmtDate(b.date)}</dd>
@@ -55,12 +52,20 @@
         ${b.court_name && ['pending', 'paid'].includes(b.status) ? `<a class="btn btn-accent" href="/restoran?c=${esc(b.branch_slug)}&booking=${encodeURIComponent(b.code)}">+ Pesan F&B antar ke ${esc(b.court_name)}</a>` : ''}
       </div>` : ''}
 
-      ${payable && cfg.payment_simulation ? `
-      <div class="card no-print" style="margin-top:1rem">
+      ${payable && b.order_url ? `
+      <div class="card no-print pay-card" style="margin-top:1rem">
         <h3>Pembayaran</h3>
-        <p class="small muted">Mode demo: pembayaran disimulasikan. Pada versi produksi, bagian ini terhubung ke payment gateway (Midtrans/Xendit) untuk QRIS, Virtual Account, dan e-wallet.</p>
-        <div class="optcards" id="pm" style="margin-bottom:1rem">${methods}</div>
-        <button class="btn btn-primary btn-block" id="pay-btn">Bayar ${rupiah(b.total_amount)}</button>
+        <p class="small muted">Bayar lewat QRIS atau Virtual Account. Status terkonfirmasi otomatis begitu dana masuk.</p>
+        <a class="btn btn-primary btn-block" href="${esc(b.order_url)}">Lanjutkan pembayaran ${rupiah(b.total_amount)}</a>
+      </div>` : ''}
+      ${b.status === 'paid' && b.ticket_url ? `
+      <div class="card no-print" style="margin-top:1rem">
+        <h3>E-tiket</h3>
+        <p class="small muted">${b.reschedule && b.reschedule.allowed ? `Berhalangan? Pindahkan jadwal sendiri paling lambat ${cfg.reschedule_min_hours} jam sebelum main.` : esc((b.reschedule && b.reschedule.reason) || '')}</p>
+        <div class="btn-row">
+          <a class="btn btn-primary" href="${esc(b.ticket_url)}">Buka e-tiket</a>
+          ${b.reschedule && b.reschedule.allowed ? `<a class="btn btn-outline" href="${esc(b.ticket_url)}#reschedule">Reschedule</a>` : ''}
+        </div>
       </div>` : ''}
 
       <div class="no-print" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem">
@@ -71,30 +76,16 @@
       <div id="receipt-msg" style="margin-top:1rem"></div>`;
 
     const msg = el.querySelector('#receipt-msg');
-    const pm = el.querySelector('#pm');
-    if (pm) {
-      pm.addEventListener('change', () => pm.querySelectorAll('.optcard').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked)));
-    }
-    const payBtn = el.querySelector('#pay-btn');
-    if (payBtn) {
-      payBtn.addEventListener('click', async () => {
-        payBtn.disabled = true;
-        try {
-          const method = el.querySelector('input[name="pm"]:checked').value;
-          const updated = await api(`/bookings/${encodeURIComponent(b.code)}/pay`, { body: { phone, method } });
-          SP.toast('Pembayaran berhasil 🎉');
-          SP.renderReceipt(el, updated, phone);
-        } catch (err) { msg.innerHTML = SP.errorHtml(err); payBtn.disabled = false; }
-      });
-    }
     const cancelBtn = el.querySelector('#cancel-btn');
     if (cancelBtn) {
       cancelBtn.addEventListener('click', async () => {
-        const note = b.status === 'paid' ? '\n\nBooking sudah dibayar: dana dikembalikan sesuai kebijakan refund cabang.' : '';
+        let note = b.status === 'paid' ? '\n\nBooking sudah dibayar: dana dikembalikan sesuai kebijakan refund cabang.' : '';
+        if (b.status === 'pending' && b.order_code) note += `\n\nBooking ini belum dibayar, jadi seluruh pesanan ${b.order_code} ikut dibatalkan.`;
         if (!confirm(`Batalkan booking ${b.code}?${note}`)) return;
         cancelBtn.disabled = true;
         try {
           const updated = await api(`/bookings/${encodeURIComponent(b.code)}/cancel`, { body: { phone } });
+          if (b.status === 'pending' && b.order_url) { location.href = b.order_url; return; }
           SP.toast('Booking dibatalkan');
           SP.renderReceipt(el, updated, phone);
         } catch (err) { msg.innerHTML = SP.errorHtml(err); cancelBtn.disabled = false; }
@@ -109,7 +100,6 @@
         if (left <= 0) {
           clearInterval(timer);
           cd.textContent = 'waktu habis';
-          if (payBtn) payBtn.disabled = true;
           return;
         }
         const m = Math.floor(left / 60000);
@@ -133,11 +123,6 @@
     const when = o.serve_hour != null ? `${fmtDate(o.order_date)}, ${hh(o.serve_hour)}` : 'Segera (± 15–20 menit)';
     const where = o.service_type === 'court' ? `Diantar ke ${esc(o.court_name || 'lapangan')}${o.booking_code ? ` · booking ${esc(o.booking_code)}` : ''}`
       : o.service_type === 'dine_in' ? `Makan di restoran${o.table_no ? ` · meja ${esc(o.table_no)}` : ''}` : 'Bawa pulang (ambil di kasir restoran)';
-    const methods = cfg.payment_methods.map((m, i) => `
-      <label class="optcard ${i === 0 ? 'selected' : ''}" style="margin:0">
-        <input type="radio" name="fpm" value="${m}" ${i === 0 ? 'checked' : ''}><span class="title">${esc(PAYMENT_LABEL[m] || m)}</span>
-      </label>`).join('');
-
     el.innerHTML = `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1rem">
@@ -166,12 +151,11 @@
         </div>
       </div>
 
-      ${payable && cfg.payment_simulation ? `
-      <div class="card no-print" style="margin-top:1rem">
-        <h3>Pembayaran</h3>
-        <p class="small muted">Bayar sekarang secara online, atau bayar di kasir restoran dengan menyebutkan kode pesanan. (Mode demo: pembayaran online disimulasikan.)</p>
-        <div class="optcards" id="fpm" style="margin-bottom:1rem">${methods}</div>
-        <button class="btn btn-primary btn-block" id="fpay-btn">Bayar ${rupiah(o.total)}</button>
+      ${payable ? `
+      <div class="card no-print pay-card" style="margin-top:1rem">
+        <h3>Bayar online</h3>
+        <p class="small muted" style="margin-top:0">Bayar sekarang dengan QRIS / Virtual Account, atau bayar di kasir restoran dengan menyebutkan kode pesanan.</p>
+        <div id="fnb-pay"></div>
       </div>` : ''}
 
       <div class="no-print" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem">
@@ -183,18 +167,13 @@
       <div id="fnb-msg" style="margin-top:1rem"></div>`;
 
     const msg = el.querySelector('#fnb-msg');
-    const pm = el.querySelector('#fpm');
-    if (pm) pm.addEventListener('change', () => pm.querySelectorAll('.optcard').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked)));
-    const payBtn = el.querySelector('#fpay-btn');
-    if (payBtn) {
-      payBtn.addEventListener('click', async () => {
-        payBtn.disabled = true;
-        try {
-          const method = el.querySelector('input[name="fpm"]:checked').value;
-          const updated = await api(`/fnb/orders/${encodeURIComponent(o.code)}/pay`, { body: { phone, method } });
-          SP.toast('Pembayaran berhasil 🎉');
-          SP.renderFnbReceipt(el, updated, phone);
-        } catch (err) { msg.innerHTML = SP.errorHtml(err); payBtn.disabled = false; }
+    const payEl = el.querySelector('#fnb-pay');
+    if (payEl && SP.paymentPanel) {
+      SP.paymentPanel(payEl, {
+        code: o.code, auth: { phone }, amount: o.total,
+        onPaid: async () => {
+          try { SP.renderFnbReceipt(el, await api('/fnb/orders/lookup', { body: { code: o.code, phone } }), phone); } catch { /* biarkan */ }
+        },
       });
     }
     const cancelBtn = el.querySelector('#fcancel-btn');

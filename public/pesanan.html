@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Pesanan &amp; Pembayaran — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css?v=4">
+</head>
+<body>
+<div class="page-hero no-print">
+  <div class="container">
+    <span class="eyebrow">Pesanan</span>
+    <h1 id="title">Pembayaran Pesanan</h1>
+    <p id="lead">Bayar sekali untuk semua slot di pesanan ini. Status lunas terdeteksi otomatis dan e-tiket langsung terbit.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container" style="max-width:980px">
+    <div id="err"></div>
+    <div id="order"></div>
+  </div>
+</main>
+<script src="/js/common.js?v=4"></script>
+<script src="/js/payment.js?v=4"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh, fmtDate, fmtDateTime, statusTag, PAYMENT_LABEL } = SP;
+  const $ = (id) => document.getElementById(id);
+  const code = (SP.qs('code') || '').toUpperCase();
+  const t = SP.qs('t') || '';
+  const cfg = await SP.getConfig();
+  let stopPanel = null;
+  let lastStatus = null;
+
+  if (!code || !t) {
+    $('err').innerHTML = '<div class="alert alert-error">Tautan pesanan tidak lengkap. Buka dari pesan WhatsApp atau cari di <a href="/cek-booking">Cek Pesanan</a>.</div>';
+    return;
+  }
+
+  function bookingCard(b, orderStatus) {
+    const extras = [];
+    if (b.coach_name) extras.push(`🧑‍🏫 ${esc(b.coach_name)}`);
+    for (const e of b.equipment) extras.push(`${esc(e.icon || '🎾')} ${esc(e.name)} ×${e.qty}`);
+    return `<div class="ord-item">
+      <div class="ord-when"><b>${hh(b.start_hour)}</b><span>${hh(b.end_hour)}</span></div>
+      <div class="ord-main">
+        <b>${b.court_name ? esc(b.court_name) : 'Tanpa sewa lapangan'}</b>
+        <span class="small muted">${esc(b.branch_name)} · ${fmtDate(b.date)}</span>
+        ${extras.length ? `<span class="small">${extras.join(' · ')}</span>` : ''}
+        <span class="small muted">Kode booking ${esc(b.code)}${b.reschedule_count ? ` · di-reschedule ${b.reschedule_count}×` : ''}</span>
+      </div>
+      <div class="ord-side">
+        <span class="ci-price">${rupiah(b.total_amount)}</span>
+        ${b.ticket_url ? `<a class="btn btn-primary btn-sm" href="${esc(b.ticket_url)}">E-tiket</a>` : orderStatus === 'paid' ? statusTag(b.status) : ''}
+      </div>
+    </div>`;
+  }
+
+  async function load() {
+    let o;
+    try {
+      o = await api(`/orders/${encodeURIComponent(code)}?t=${encodeURIComponent(t)}`);
+    } catch (err) {
+      $('err').innerHTML = SP.errorHtml(err);
+      return;
+    }
+    SP.rememberBooking(o.code, o.customer_phone);
+    if (lastStatus === 'pending' && o.status === 'paid') SP.toast('Pembayaran diterima 🎉 E-tiket sudah terbit');
+    lastStatus = o.status;
+    if (stopPanel) { stopPanel(); stopPanel = null; }
+    const paid = o.status === 'paid';
+    $('title').textContent = paid ? 'Pembayaran Berhasil' : o.status === 'pending' ? 'Selesaikan Pembayaran' : 'Pesanan Tidak Aktif';
+    $('lead').textContent = paid
+      ? 'E-tiket untuk setiap booking sudah terbit. Tunjukkan QR-nya di kasir saat datang.'
+      : o.status === 'pending' ? 'Bayar sekali untuk semua slot di pesanan ini. Status lunas terdeteksi otomatis dan e-tiket langsung terbit.'
+        : 'Pesanan ini sudah tidak bisa dibayar.';
+
+    const banner = {
+      paid: `<div class="alert alert-ok">✅ Lunas${o.payment_method ? ` via ${esc(PAYMENT_LABEL[o.payment_method] || o.payment_method)}` : ''} · ${fmtDateTime(o.paid_at)}.${cfg.wa_provider !== 'log' ? ` Tautan e-tiket juga dikirim ke WhatsApp ${esc(o.customer_phone)}.` : ''}</div>`,
+      expired: '<div class="alert alert-error">Batas waktu pembayaran terlewat, slot sudah dilepas. Silakan <a href="/booking">booking ulang</a>.</div>',
+      cancelled: '<div class="alert alert-error">Pesanan ini dibatalkan.</div>',
+      pending: '',
+    }[o.status] || '';
+
+    $('order').innerHTML = `
+      ${banner}
+      ${o.note ? `<div class="alert alert-warn">${esc(o.note)}</div>` : ''}
+      <div class="order-layout">
+        <div>
+          <div class="card">
+            <div class="step-head" style="margin-bottom:.75rem">
+              <div><div class="small muted">Kode pesanan</div><div class="code-inline">${esc(o.code)}</div></div>
+              ${statusTag(o.status)}
+            </div>
+            ${o.bookings.map((b) => bookingCard(b, o.status)).join('')}
+            <div class="summary" style="position:static">
+              <div class="line total"><span>Total</span><span>${rupiah(o.total_amount)}</span></div>
+            </div>
+            <dl class="kv" style="margin-top:1rem">
+              <dt>Pemesan</dt><dd>${esc(o.customer_name)} · ${esc(o.customer_phone)}${o.customer_email ? ' · ' + esc(o.customer_email) : ''}</dd>
+              <dt>Dibuat</dt><dd>${fmtDateTime(o.created_at)}</dd>
+            </dl>
+          </div>
+          ${paid ? `<div class="card no-print" style="margin-top:1rem">
+            <h3>Perlu ganti jadwal?</h3>
+            <p class="small muted" style="margin:0 0 .75rem">Buka e-tiket booking yang ingin dipindah, lalu pilih <b>Reschedule</b>. Bisa dilakukan sendiri paling lambat ${cfg.reschedule_min_hours} jam sebelum main, ${cfg.reschedule_max}× per booking, ke jam dengan harga sama atau lebih murah.</p>
+            <div class="chips">${o.bookings.filter((b) => b.ticket_url).map((b) => `<a class="chip" href="${esc(b.ticket_url)}#reschedule">${esc(b.code)}</a>`).join('')}</div>
+          </div>` : ''}
+        </div>
+        <aside>
+          ${o.status === 'pending' ? `<div class="card pay-card"><div id="pay"></div></div>
+            <div class="pay-deadline small muted">Bayar sebelum <b>${fmtDateTime(o.expires_at)}</b>. Lewat dari itu slot otomatis dilepas.</div>
+            <button type="button" class="btn btn-danger btn-sm" id="cancel" style="margin-top:1rem">Batalkan pesanan</button>` : ''}
+          ${paid ? `<div class="card center"><div style="font-size:2.6rem">🎾</div><h3 style="margin:.25rem 0">Sampai jumpa di lapangan!</h3>
+            <p class="small muted">Datang 15 menit lebih awal untuk pemanasan.</p>
+            <a class="btn btn-outline btn-block" href="/booking">Booking lagi</a></div>` : ''}
+          ${['expired', 'cancelled'].includes(o.status) ? '<a class="btn btn-primary btn-block" href="/booking">Booking ulang</a>' : ''}
+        </aside>
+      </div>`;
+
+    if (o.status === 'pending') {
+      stopPanel = SP.paymentPanel($('pay'), { code: o.code, auth: { t }, amount: o.total_amount, onPaid: load });
+      $('cancel').addEventListener('click', async () => {
+        if (!confirm(`Batalkan pesanan ${o.code}? Semua slot di pesanan ini akan dilepas.`)) return;
+        try { await api(`/orders/${o.code}/cancel`, { body: { t } }); SP.toast('Pesanan dibatalkan'); load(); } catch (err) { SP.toast(err.message); }
+      });
+    }
+  }
+  load();
+})();
+</script>
+</body>
+</html>

@@ -11,12 +11,15 @@ const { nowParts } = require('./time');
 function createApp({
   dbFile = path.join(__dirname, '..', 'data', 'sipadel.db'),
   demoBookings = process.env.SEED_DEMO_BOOKINGS !== 'false',
+  background = true,
+  fetchImpl,
 } = {}) {
   const db = openDatabase(dbFile);
   const fresh = seed(db);
   if (fresh && demoBookings) seedDemoBookings(db, nowParts().date);
   if (demoBookings) seedDemoFnb(db, nowParts().date);
-  const svc = createServices(db);
+  const svc = createServices(db, { fetchImpl });
+  if (background) svc.startBackground();
   const app = express();
 
   app.disable('x-powered-by');
@@ -32,6 +35,11 @@ function createApp({
   const wrap = (fn) => (req, res, next) => {
     try { res.json(fn(req, res)); } catch (err) { next(err); }
   };
+  const wrapAsync = (fn) => (req, res, next) => {
+    Promise.resolve().then(() => fn(req, res)).then((data) => res.json(data), next);
+  };
+  /** Otorisasi pelanggan: no. HP pemesan atau token dari tautan (WhatsApp / e-tiket). */
+  const authOf = (req) => ({ phone: req.body?.phone ?? req.query.phone, t: req.body?.t ?? req.query.t });
   const intOrUndef = (v) => (v === undefined || v === '' ? undefined : Number(v));
 
   // --------------------------------------------------------------- public API
@@ -46,7 +54,12 @@ function createApp({
     cancel_min_hours: config.CANCEL_MIN_HOURS,
     peak_start_hour: config.PEAK_START_HOUR,
     payment_simulation: config.PAYMENT_SIMULATION,
+    payment_provider: config.PAYMENT_PROVIDER,
     payment_methods: config.PAYMENT_METHODS,
+    cart_max_items: config.CART_MAX_ITEMS,
+    reschedule_min_hours: config.RESCHEDULE_MIN_HOURS,
+    reschedule_max: config.RESCHEDULE_MAX,
+    wa_provider: config.WA_PROVIDER,
     fnb_service_pct: config.FNB_SERVICE_PCT,
     fnb_tax_pct: config.FNB_TAX_PCT,
   })));
@@ -66,9 +79,28 @@ function createApp({
   api.post('/bookings', (req, res, next) => {
     try { res.status(201).json(svc.createBooking(req.body || {})); } catch (err) { next(err); }
   });
-  api.post('/bookings/lookup', wrap((req) => svc.findBooking(req.body?.code, req.body?.phone)));
-  api.post('/bookings/:code/pay', wrap((req) => svc.payBooking(req.params.code, req.body?.phone, req.body?.method)));
-  api.post('/bookings/:code/cancel', wrap((req) => svc.cancelBooking(req.params.code, req.body?.phone)));
+  api.post('/bookings/lookup', wrap((req) => svc.findBooking(req.body?.code, req.body?.phone, req.body?.t)));
+  api.post('/bookings/:code/pay', wrapAsync((req) => svc.payBooking(req.params.code, req.body?.phone, req.body?.method)));
+  api.post('/bookings/:code/cancel', wrap((req) => svc.cancelBooking(req.params.code, req.body?.phone, req.body?.t)));
+  api.post('/bookings/:code/reschedule', wrap((req) => svc.rescheduleBooking(req.params.code, authOf(req), req.body || {})));
+
+  // Keranjang multi-slot → satu pesanan (OR…) → satu tagihan
+  api.post('/cart/quote', wrap((req) => svc.quoteCart(req.body || {})));
+  api.post('/orders', (req, res, next) => {
+    try { res.status(201).json(svc.createOrder(req.body || {})); } catch (err) { next(err); }
+  });
+  api.post('/orders/lookup', wrap((req) => svc.getOrder(req.body?.code, authOf(req))));
+  api.get('/orders/:code', wrap((req) => svc.getOrder(req.params.code, authOf(req))));
+  api.post('/orders/:code/cancel', wrap((req) => svc.cancelOrder(req.params.code, authOf(req))));
+
+  // Pembayaran (QRIS / Virtual Account) untuk pesanan OR…/SP… dan pesanan restoran FB…
+  api.post('/payments/start', wrapAsync((req) => svc.startPayment(req.body?.code, authOf(req), req.body?.method)));
+  api.post('/payments/status', wrapAsync((req) => svc.paymentStatus(req.body?.code, authOf(req))));
+  api.post('/payments/simulate', wrapAsync((req) => svc.simulatePayment(req.body?.code, authOf(req))));
+  api.post('/payments/midtrans/notify', wrap((req) => svc.handleMidtransNotification(req.body)));
+
+  // E-tiket
+  api.get('/tickets/:code', wrap((req) => svc.getTicket(req.params.code, req.query.t)));
 
   // Restoran (F&B)
   api.get('/branches/:slug/menu', wrap((req) => svc.fnbMenu(req.params.slug)));
@@ -77,7 +109,7 @@ function createApp({
     try { res.status(201).json(svc.fnbCreateOrder(req.body || {})); } catch (err) { next(err); }
   });
   api.post('/fnb/orders/lookup', wrap((req) => svc.fnbFindOrder(req.body?.code, req.body?.phone)));
-  api.post('/fnb/orders/:code/pay', wrap((req) => svc.fnbPayOrder(req.params.code, req.body?.phone, req.body?.method)));
+  api.post('/fnb/orders/:code/pay', wrapAsync((req) => svc.fnbPayOrder(req.params.code, req.body?.phone, req.body?.method)));
   api.post('/fnb/orders/:code/cancel', wrap((req) => svc.fnbCancelOrder(req.params.code, req.body?.phone)));
 
   // ---------------------------------------------------------------- admin API
@@ -123,6 +155,10 @@ function createApp({
   api.get('/admin/bookings', requireAdmin, wrap((req) => svc.adminListBookings(req.query)));
   api.post('/admin/bookings/:id/status', requireAdmin,
     wrap((req) => svc.adminSetStatus(req.params.id, req.body?.status, req.body?.payment_method)));
+  api.get('/admin/bookings/:id/events', requireAdmin, wrap((req) => svc.adminBookingEvents(req.params.id)));
+  api.get('/admin/tickets/:code', requireAdmin, wrap((req) => svc.adminTicket(req.params.code)));
+  api.post('/admin/tickets/:code/checkin', requireAdmin, wrap((req) => svc.adminCheckIn(req.params.code)));
+  api.get('/admin/notifications', requireAdmin, wrap((req) => svc.adminNotifications({ limit: req.query.limit, ref: req.query.ref })));
   api.get('/admin/fnb/orders', requireAdmin, wrap((req) => svc.adminFnbOrders(req.query)));
   api.post('/admin/fnb/orders/:id/status', requireAdmin,
     wrap((req) => svc.adminFnbSetStatus(req.params.id, req.body?.status, req.body?.payment_method)));

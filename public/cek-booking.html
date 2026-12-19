@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cek Booking / Pesanan — SiPadel</title>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=3">
+  <link rel="stylesheet" href="/css/style.css?v=4">
 </head>
 <body>
 <div class="page-hero no-print">
   <div class="container">
     <span class="eyebrow">Cek Booking / Pesanan</span>
     <h1>Cek, Bayar, atau Batalkan</h1>
-    <p>Masukkan kode booking lapangan (SP…) atau kode pesanan restoran (FB…) beserta nomor HP yang dipakai saat memesan.</p>
+    <p>Masukkan kode pesanan (OR…), kode booking lapangan (SP…), atau kode pesanan restoran (FB…) beserta nomor HP yang dipakai saat memesan. Dari sini Anda bisa membayar, membuka e-tiket, reschedule, atau membatalkan.</p>
   </div>
 </div>
 <main class="page-body">
   <div class="container" style="max-width:760px">
     <form class="card no-print" id="form" style="margin-bottom:1.5rem">
       <div class="row">
-        <div class="field"><label for="code">Kode booking / pesanan</label><input id="code" placeholder="SP261210ABCDE atau FB261210ABCDE" required style="text-transform:uppercase"></div>
+        <div class="field"><label for="code">Kode booking / pesanan</label><input id="code" placeholder="OR…, SP… atau FB…" required style="text-transform:uppercase"></div>
         <div class="field"><label for="phone">No. HP pemesan</label><input id="phone" type="tel" placeholder="08xxxxxxxxxx" required></div>
       </div>
       <button class="btn btn-primary" type="submit">Cari</button>
@@ -29,8 +29,9 @@
     <div id="result"></div>
   </div>
 </main>
-<script src="/js/common.js?v=3"></script>
-<script src="/js/receipt.js?v=3"></script>
+<script src="/js/common.js?v=4"></script>
+<script src="/js/payment.js?v=4"></script>
+<script src="/js/receipt.js?v=4"></script>
 <script>
 (function () {
   const { api, esc } = SP;
@@ -40,6 +41,12 @@
     $('err').innerHTML = '';
     $('result').innerHTML = SP.loadingHtml();
     try {
+      if (/^OR/i.test(code)) {
+        const order = await api('/orders/lookup', { body: { code, phone } });
+        SP.rememberBooking(order.code, phone);
+        location.href = order.url;
+        return;
+      }
       if (/^FB/i.test(code)) {
         const order = await api('/fnb/orders/lookup', { body: { code, phone } });
         SP.rememberBooking(order.code, phone);

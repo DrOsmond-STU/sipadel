@@ -15,8 +15,10 @@
   const MARK = {
     '/cabang': 'CABANG', '/cabang-detail': 'CABANG', '/jadwal': 'JADWAL', '/peralatan': 'ALAT', '/pelatih': 'PELATIH',
     '/restoran': 'RESTO', '/booking': 'BOOKING', '/cek-booking': 'PESANAN', '/admin': 'ADMIN',
+    '/pesanan': 'BAYAR', '/tiket': 'TIKET',
   };
 
+  const CART_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H6.2"/><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/></svg>';
   const LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><ellipse cx="10" cy="9" rx="6.5" ry="7"/><path d="M14.5 14 20 20"/><circle cx="19" cy="6" r="1.8" fill="#E6F04A" stroke="none"/></svg>';
 
   function esc(v) {
@@ -142,9 +144,117 @@
   }
 
   const PAYMENT_LABEL = {
-    qris: 'QRIS', transfer_bca: 'Transfer BCA (Virtual Account)', transfer_mandiri: 'Transfer Mandiri (Virtual Account)',
+    qris: 'QRIS', va_bca: 'BCA Virtual Account', va_bni: 'BNI Virtual Account', va_bri: 'BRI Virtual Account',
+    va_mandiri: 'Mandiri Bill Payment', va_permata: 'Permata Virtual Account',
+    transfer_bca: 'Transfer BCA (Virtual Account)', transfer_mandiri: 'Transfer Mandiri (Virtual Account)',
     ewallet: 'E-Wallet (GoPay/OVO/DANA)', kasir: 'Bayar di kasir',
   };
+
+  // ------------------------------------------------------------ keranjang
+  /**
+   * Keranjang booking disimpan di perangkat. Isinya slot per jam:
+   * { branch, branch_name, date, court_id, court_name, hour, price } — slot berurutan di lapangan
+   * yang sama digabung menjadi satu booking saat checkout. `extras` menyimpan pelatih/alat per booking,
+   * `solo` berisi sewa pelatih/alat tanpa lapangan.
+   */
+  const CART_KEY = 'sipadel_cart_v1';
+  const cart = {
+    read() {
+      try {
+        const c = JSON.parse(localStorage.getItem(CART_KEY)) || {};
+        return { slots: c.slots || [], extras: c.extras || {}, solo: c.solo || [] };
+      } catch { return { slots: [], extras: {}, solo: [] }; }
+    },
+    write(c) {
+      localStorage.setItem(CART_KEY, JSON.stringify(c));
+      document.dispatchEvent(new CustomEvent('sp-cart'));
+      updateCartBadge();
+    },
+    clear() { cart.write({ slots: [], extras: {}, solo: [] }); },
+    count() { return cart.groups().length + cart.read().solo.length; },
+    key: (s) => `${s.branch}|${s.date}|${s.court_id}|${s.hour}`,
+    has(s) { return cart.read().slots.some((x) => cart.key(x) === cart.key(s)); },
+    toggle(s) {
+      const c = cart.read();
+      const i = c.slots.findIndex((x) => cart.key(x) === cart.key(s));
+      if (i >= 0) c.slots.splice(i, 1); else c.slots.push(s);
+      cart.write(c);
+      return i < 0;
+    },
+    /** Gabungkan slot per jam menjadi booking (maks. `max` jam berurutan per booking). */
+    groups(max = 4) {
+      const c = cart.read();
+      const sorted = [...c.slots].sort((a, b) => (a.date + a.branch + a.court_id).localeCompare(b.date + b.branch + b.court_id) || a.hour - b.hour);
+      const out = [];
+      for (const s of sorted) {
+        const g = out[out.length - 1];
+        if (g && g.branch === s.branch && g.date === s.date && g.court_id === s.court_id && g.end_hour === s.hour && g.end_hour - g.start_hour < max) {
+          g.end_hour += 1; g.price += s.price || 0;
+        } else {
+          out.push({ branch: s.branch, branch_name: s.branch_name, date: s.date, court_id: s.court_id, court_name: s.court_name,
+            start_hour: s.hour, end_hour: s.hour + 1, price: s.price || 0 });
+        }
+      }
+      // Pelatih/alat ikut booking yang mencakup jam awal tempat ia ditambahkan.
+      for (const g of out) {
+        const k = Object.keys(c.extras).find((key) => {
+          const [b, d, court, h] = key.split('|');
+          return b === g.branch && d === g.date && Number(court) === g.court_id && Number(h) >= g.start_hour && Number(h) < g.end_hour;
+        });
+        g.extraKey = k || `${g.branch}|${g.date}|${g.court_id}|${g.start_hour}`;
+        g.extras = (k && c.extras[k]) || {};
+      }
+      return out;
+    },
+    setExtras(extraKey, extras) {
+      const c = cart.read();
+      if (!extras || (!extras.coach_id && !Object.keys(extras.equipment || {}).length)) delete c.extras[extraKey];
+      else c.extras[extraKey] = extras;
+      cart.write(c);
+    },
+    /** Item siap kirim ke API (/cart/quote, /orders). */
+    items(max) {
+      const c = cart.read();
+      const eq = (m) => Object.entries(m || {}).map(([id, qty]) => ({ id: Number(id), qty }));
+      return [
+        ...cart.groups(max).map((g) => ({
+          branch: g.branch, date: g.date, start_hour: g.start_hour, end_hour: g.end_hour, court_id: g.court_id,
+          coach_id: g.extras.coach_id || null, equipment: eq(g.extras.equipment),
+        })),
+        ...c.solo.map((x) => ({ branch: x.branch, date: x.date, start_hour: x.start_hour, end_hour: x.end_hour, court_id: null,
+          coach_id: x.coach_id || null, equipment: eq(x.equipment), related_code: x.related_code || '' })),
+      ];
+    },
+  };
+
+  function updateCartBadge() {
+    const n = cart.count();
+    document.querySelectorAll('.cart-count').forEach((el) => { el.textContent = n; el.hidden = !n; });
+  }
+  window.addEventListener('storage', (e) => { if (e.key === CART_KEY) updateCartBadge(); });
+
+  /**
+   * Pantau data secara berkala (real-time ringan): jalan saat tab terlihat, langsung segarkan
+   * ketika tab kembali aktif. Mengembalikan fungsi untuk berhenti.
+   */
+  function live(fn, ms) {
+    let timer = null;
+    let stopped = false;
+    const run = async () => {
+      if (stopped) return;
+      if (!document.hidden) { try { await fn(); } catch { /* coba lagi berikutnya */ } }
+      timer = setTimeout(run, ms);
+    };
+    const onVis = () => { if (!document.hidden && !stopped) { clearTimeout(timer); run(); } };
+    document.addEventListener('visibilitychange', onVis);
+    timer = setTimeout(run, ms);
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
+  }
+
+  function agoText(ts) {
+    const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    return s < 5 ? 'baru saja' : s < 60 ? `${s} detik lalu` : `${Math.floor(s / 60)} menit lalu`;
+  }
 
   function initials(name) {
     return name.replace(/^Coach\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
@@ -179,11 +289,13 @@
           ${NAV.map(([href, label]) => `<a href="${href}" class="${path === href ? 'active' : ''}">${label}</a>`).join('')}
           <span class="nav-cta">
             <a href="/cek-booking" class="btn btn-outline">Cek Pesanan</a>
+            <a href="/booking#keranjang" class="btn btn-outline cart-link" aria-label="Keranjang booking">${CART_ICON}<span class="cart-count" hidden>0</span></a>
             <a href="/booking" class="btn btn-primary">Booking</a>
           </span>
         </nav>
       </div>`;
     document.body.prepend(header);
+    updateCartBadge();
     header.querySelector('.menu-toggle').addEventListener('click', () => header.querySelector('.nav').classList.toggle('open'));
 
     if (document.body.dataset.noFooter !== undefined) return;
@@ -218,6 +330,6 @@
   window.SP = {
     esc, rupiah, hh, fmtDate, addDays, parseUtc, fmtDateTime, api, getConfig, errorHtml, loadingHtml, toast, qs,
     statusTag, STATUS, PAYMENT_LABEL, initials, stars, DAYS, DAYS_SHORT, rememberBooking, myBookings,
-    FNB_STATUS, fnbStatusTag, payTag, SERVICE_LABEL, dishIcon,
+    FNB_STATUS, fnbStatusTag, payTag, SERVICE_LABEL, dishIcon, cart, live, agoText, MONTHS,
   };
 })();

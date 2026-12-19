@@ -19,7 +19,8 @@
   },
   "homepage": "https://github.com/DrOsmond-STU/sipadel#readme",
   "dependencies": {
-    "express": "^4.22.3"
+    "express": "^4.22.3",
+    "qrcode-generator": "^1.5.2"
   },
   "private": true,
   "engines": {

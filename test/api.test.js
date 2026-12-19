@@ -9,7 +9,7 @@ let base;
 let app;
 
 before(async () => {
-  app = createApp({ dbFile: ':memory:', demoBookings: false });
+  app = createApp({ dbFile: ':memory:', demoBookings: false, background: false });
   await new Promise((resolve) => { server = app.listen(0, resolve); });
   base = `http://127.0.0.1:${server.address().port}/api`;
 });

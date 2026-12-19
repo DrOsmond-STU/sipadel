@@ -5,11 +5,15 @@ const { transaction } = require('./db');
 const { nowParts, isValidDate, dayOfWeek, addDays, diffDays, hoursUntil } = require('./time');
 const { AppError } = require('./errors');
 const { createFnbServices } = require('./fnb');
+const { createPayments } = require('./payments');
+const { createNotifier } = require('./notify');
+const { qrSvg } = require('./qr');
+const { TIMEZONE } = require('./time');
 
 /** Status yang "memakan" slot lapangan / pelatih / stok peralatan. */
 const BLOCKING_STATUSES = "('pending','paid','completed')";
 
-function createServices(db) {
+function createServices(db, { fetchImpl } = {}) {
   // ---------------------------------------------------------------- helpers
   const q = {
     branchBySlug: db.prepare('SELECT * FROM branches WHERE slug = ?'),
@@ -20,15 +24,18 @@ function createServices(db) {
     bookingsOnDate: db.prepare(`SELECT id, court_id, coach_id, start_hour, end_hour FROM bookings
       WHERE branch_id = ? AND date = ? AND status IN ${BLOCKING_STATUSES}`),
     courtConflict: db.prepare(`SELECT code FROM bookings WHERE court_id = ? AND date = ?
-      AND status IN ${BLOCKING_STATUSES} AND start_hour < ? AND end_hour > ? LIMIT 1`),
+      AND status IN ${BLOCKING_STATUSES} AND start_hour < ? AND end_hour > ? AND id <> ? LIMIT 1`),
     coachConflict: db.prepare(`SELECT code FROM bookings WHERE coach_id = ? AND date = ?
-      AND status IN ${BLOCKING_STATUSES} AND start_hour < ? AND end_hour > ? LIMIT 1`),
+      AND status IN ${BLOCKING_STATUSES} AND start_hour < ? AND end_hour > ? AND id <> ? LIMIT 1`),
     equipmentUsage: db.prepare(`SELECT be.equipment_id, b.start_hour, b.end_hour, be.qty
       FROM booking_equipment be JOIN bookings b ON b.id = be.booking_id
       WHERE b.branch_id = ? AND b.date = ? AND b.status IN ${BLOCKING_STATUSES}
-        AND b.start_hour < ? AND b.end_hour > ?`),
-    expire: db.prepare(`UPDATE bookings SET status = 'expired'
+        AND b.start_hour < ? AND b.end_hour > ? AND b.id <> ?`),
+    expireOrders: db.prepare(`UPDATE orders SET status = 'expired'
       WHERE status = 'pending' AND created_at <= datetime('now', ?)`),
+    expire: db.prepare(`UPDATE bookings SET status = 'expired'
+      WHERE status = 'pending' AND (created_at <= datetime('now', ?)
+        OR order_id IN (SELECT id FROM orders WHERE status IN ('expired','cancelled')))`),
     // Pesanan F&B "antar ke lapangan" yang belum diproses ikut batal bila booking-nya batal/hangus.
     cancelOrphanFnb: db.prepare(`UPDATE fnb_orders SET status = 'cancelled', cancelled_at = datetime('now'),
       updated_at = datetime('now')
@@ -38,10 +45,15 @@ function createServices(db) {
   // Fungsi di bawah dideklarasikan dengan `function`, jadi sudah bisa dipakai di sini (hoisting).
   // eslint-disable-next-line no-use-before-define
   const fnb = createFnbServices(db, { getBranch, normalizePhone, expireStaleBookings });
+  const notifier = createNotifier(db, config, { fetchImpl });
+  // eslint-disable-next-line no-use-before-define
+  const payments = createPayments(db, { cfg: config, onPaid, fetchImpl });
 
   function expireStaleBookings() {
+    q.expireOrders.run(`-${config.HOLD_MINUTES} minutes`);
     q.expire.run(`-${config.HOLD_MINUTES} minutes`);
     q.cancelOrphanFnb.run();
+    payments.expireStale();
   }
 
   function getBranch(slugOrId) {
@@ -72,9 +84,9 @@ function createServices(db) {
    * Stok peralatan tersedia di rentang [start, end). Karena peminjaman bisa saling
    * tumpang-tindih sebagian, ambil pemakaian tertinggi per jam.
    */
-  function equipmentAvailability(branchId, date, start, end) {
+  function equipmentAvailability(branchId, date, start, end, excludeId = -1) {
     const items = q.equipmentByBranch.all(branchId);
-    const usage = q.equipmentUsage.all(branchId, date, end, start);
+    const usage = q.equipmentUsage.all(branchId, date, end, start, excludeId);
     return items.map((item) => {
       let peakUsed = 0;
       for (let h = start; h < end; h++) {
@@ -210,6 +222,9 @@ function createServices(db) {
       branch: { id: b.id, slug: b.slug, name: b.name, open_hour: b.open_hour, close_hour: b.close_hour },
       date, hours, courts, coaches,
       occupancy: totalSlots ? Math.round((booked / totalSlots) * 100) : 0,
+      // Sidik jari isi jadwal: klien yang memantau cukup menggambar ulang bila nilainya berubah.
+      rev: crypto.createHash('sha1').update(JSON.stringify([now.date, now.hour, bookings])).digest('hex').slice(0, 12),
+      server_time: new Date().toISOString(),
     };
   }
 
@@ -234,7 +249,7 @@ function createServices(db) {
     return rows.map((c) => {
       const out = { ...publicCoach(c), branch: branchMap.get(c.branch_id) };
       if (checkSlot) {
-        out.available = coachWorks(c, date, start, end) && !q.coachConflict.get(c.id, date, end, start);
+        out.available = coachWorks(c, date, start, end) && !q.coachConflict.get(c.id, date, end, start, -1);
       }
       return out;
     });
@@ -245,7 +260,7 @@ function createServices(db) {
    * Hitung rincian harga & validasi ketersediaan. Dipakai untuk preview (quote)
    * maupun saat membuat booking (di dalam transaksi).
    */
-  function buildOrder(input) {
+  function buildOrder(input, excludeId = -1) {
     const branch = getBranch(input.branch);
     const date = String(input.date || '');
     const start = Number(input.start_hour);
@@ -265,7 +280,7 @@ function createServices(db) {
       court = db.prepare('SELECT * FROM courts WHERE id = ? AND branch_id = ? AND is_active = 1')
         .get(Number(input.court_id), branch.id);
       if (!court) errors.push('Lapangan tidak ditemukan di cabang ini');
-      else if (q.courtConflict.get(court.id, date, end, start)) {
+      else if (q.courtConflict.get(court.id, date, end, start, excludeId)) {
         errors.push(`${court.name} sudah dibooking pada jam tersebut`);
       } else {
         courtAmount = courtPrice(court, date, start, end);
@@ -279,7 +294,7 @@ function createServices(db) {
       if (!coach) errors.push('Pelatih tidak ditemukan di cabang ini');
       else if (!coachWorks(coach, date, start, end)) {
         errors.push(`${coach.name} tidak bertugas pada hari/jam tersebut (jam kerja ${pad(coach.work_start)}.00–${pad(coach.work_end)}.00)`);
-      } else if (q.coachConflict.get(coach.id, date, end, start)) {
+      } else if (q.coachConflict.get(coach.id, date, end, start, excludeId)) {
         errors.push(`${coach.name} sudah dipesan pada jam tersebut`);
       } else {
         coachAmount = coach.price_per_hour * (end - start);
@@ -291,7 +306,7 @@ function createServices(db) {
       .map((e) => ({ id: Number(e.id ?? e.equipment_id), qty: Number(e.qty) }))
       .filter((e) => e.id && e.qty > 0);
     if (wanted.length) {
-      const avail = equipmentAvailability(branch.id, date, start, end);
+      const avail = equipmentAvailability(branch.id, date, start, end, excludeId);
       const seen = new Set();
       for (const w of wanted) {
         if (seen.has(w.id)) { errors.push('Peralatan yang sama tercantum dua kali'); continue; }
@@ -332,7 +347,40 @@ function createServices(db) {
   }
 
   // ------------------------------------------------------------ booking
-  function createBooking(input) {
+  const DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const METHOD_LABEL = {
+    qris: 'QRIS', va_bca: 'VA BCA', va_bni: 'VA BNI', va_bri: 'VA BRI', va_mandiri: 'VA Mandiri', va_permata: 'VA Permata', kasir: 'Kasir',
+  };
+
+  function fmtDay(date) {
+    const d = new Date(`${date}T00:00:00Z`);
+    return `${DAY_NAMES[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  }
+  function fmtClock(utc) {
+    return new Date(`${String(utc).replace(' ', 'T')}Z`)
+      .toLocaleTimeString('id-ID', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  function rupiah(n) { return `Rp${Number(n || 0).toLocaleString('id-ID')}`; }
+  function token() { return crypto.randomBytes(12).toString('base64url'); }
+  function safeEq(a, b) {
+    const x = Buffer.from(String(a || ''));
+    const y = Buffer.from(String(b || ''));
+    return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
+  }
+  function holdDeadline(createdAt) {
+    return db.prepare('SELECT datetime(?, ?) AS t').get(createdAt, `+${config.HOLD_MINUTES} minutes`).t;
+  }
+  function ticketUrl(b) { return `${config.APP_BASE_URL}/tiket?code=${b.code}&t=${b.ticket_token}`; }
+  function orderUrl(o) { return `${config.APP_BASE_URL}/pesanan?code=${o.code}&t=${o.access_token}`; }
+  function slotLabel(b) {
+    return `${b.branch_name} · ${b.court_name || 'Tanpa lapangan'} · ${fmtDay(b.date)} · ${pad(b.start_hour)}.00–${pad(b.end_hour)}.00`;
+  }
+  function logEvent(bookingId, action, detail) {
+    db.prepare('INSERT INTO booking_events (booking_id, action, detail) VALUES (?,?,?)').run(bookingId, action, detail || null);
+  }
+
+  function validateCustomer(input) {
     const name = String(input.customer_name || '').trim();
     const phone = normalizePhone(input.customer_phone);
     const email = String(input.customer_email || '').trim();
@@ -340,86 +388,529 @@ function createServices(db) {
     if (name.length < 2 || name.length > 80) errors.push('Nama pemesan wajib diisi (2–80 karakter)');
     if (!phone) errors.push('Nomor HP tidak valid (contoh: 081234567890)');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Format email tidak valid');
-    const players = input.players ? Number(input.players) : 4;
-    if (!Number.isInteger(players) || players < 1 || players > 8) errors.push('Jumlah pemain 1–8 orang');
     if (errors.length) throw new AppError(400, 'Data pemesan tidak valid', errors);
+    return { name, phone, email: email || null };
+  }
 
+  function generateOrderCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code;
+    do {
+      let rnd = '';
+      for (const b of crypto.randomBytes(5)) rnd += alphabet[b % alphabet.length];
+      code = `OR${nowParts().date.slice(2).replace(/-/g, '')}${rnd}`;
+    } while (db.prepare('SELECT 1 FROM orders WHERE code = ?').get(code));
+    return code;
+  }
+
+  function insertBooking(o, item, customer, orderId) {
+    const players = item.players ? Number(item.players) : 4;
+    if (!Number.isInteger(players) || players < 1 || players > 8) throw new AppError(400, 'Jumlah pemain 1–8 orang');
+    let code;
+    do { code = generateCode(o.date); } while (db.prepare('SELECT 1 FROM bookings WHERE code = ?').get(code));
+    const info = db.prepare(`INSERT INTO bookings
+      (code, branch_id, court_id, coach_id, date, start_hour, end_hour, customer_name, customer_phone,
+       customer_email, players, notes, related_code, court_amount, coach_amount, equipment_amount, total_amount,
+       order_id, ticket_token)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      code, o.branch.id, o.court ? o.court.id : null, o.coach ? o.coach.id : null,
+      o.date, o.start, o.end, customer.name, customer.phone, customer.email, players,
+      String(item.notes || '').slice(0, 500) || null,
+      String(item.related_code || '').trim().toUpperCase().slice(0, 20) || null,
+      o.courtAmount, o.coachAmount, o.equipmentAmount, o.total, orderId, token(),
+    );
+    const bookingId = Number(info.lastInsertRowid);
+    const insEq = db.prepare(`INSERT INTO booking_equipment (booking_id, equipment_id, qty, unit_price, subtotal)
+      VALUES (?,?,?,?,?)`);
+    for (const e of o.equipmentLines) insEq.run(bookingId, e.equipment_id, e.qty, e.unit_price, e.subtotal);
+    return bookingId;
+  }
+
+  /**
+   * Hitung & validasi seluruh isi keranjang. Item diproses berurutan di dalam satu transaksi
+   * sehingga bentrok antar item (lapangan/pelatih/stok alat yang sama) ikut terdeteksi.
+   * commit=false → selalu di-rollback (untuk preview harga).
+   */
+  function processCart(items, customer, commit) {
+    if (!Array.isArray(items) || !items.length) throw new AppError(400, 'Keranjang masih kosong');
+    if (items.length > config.CART_MAX_ITEMS) throw new AppError(400, `Maksimal ${config.CART_MAX_ITEMS} slot dalam satu pesanan`);
     expireStaleBookings();
-    return transaction(db, () => {
-      // Cek ulang ketersediaan di dalam transaksi agar tidak terjadi double booking.
-      const o = buildOrder(input);
-      let code;
-      do { code = generateCode(o.date); } while (db.prepare('SELECT 1 FROM bookings WHERE code = ?').get(code));
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      let orderId = null;
+      if (commit) {
+        orderId = Number(db.prepare(`INSERT INTO orders (code, access_token, customer_name, customer_phone, customer_email, total_amount)
+          VALUES (?,?,?,?,?,0)`).run(generateOrderCode(), token(), customer.name, customer.phone, customer.email).lastInsertRowid);
+      }
+      const results = [];
+      let total = 0;
+      items.forEach((item, index) => {
+        try {
+          const o = buildOrder(item || {});
+          const bookingId = insertBooking(o, item, customer, orderId);
+          total += o.total;
+          results.push({
+            index, ok: true, booking_id: bookingId,
+            branch: o.branch.slug, branch_name: o.branch.name, date: o.date, start_hour: o.start, end_hour: o.end,
+            court_id: o.court ? o.court.id : null, court_name: o.court ? o.court.name : null,
+            coach_id: o.coach ? o.coach.id : null, coach_name: o.coach ? o.coach.name : null,
+            lines: o.lines, total: o.total,
+          });
+        } catch (err) {
+          if (!(err instanceof AppError)) throw err;
+          results.push({ index, ok: false, error: err.message, details: err.details || [], status: err.status, err });
+        }
+      });
+      const ok = results.every((r) => r.ok);
+      if (!commit || !ok) {
+        db.exec('ROLLBACK');
+        return { ok, results, total };
+      }
+      db.prepare('UPDATE orders SET total_amount = ? WHERE id = ?').run(total, orderId);
+      db.exec('COMMIT');
+      return { ok, results, total, orderId };
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
 
-      const info = db.prepare(`INSERT INTO bookings
-        (code, branch_id, court_id, coach_id, date, start_hour, end_hour, customer_name, customer_phone,
-         customer_email, players, notes, related_code, court_amount, coach_amount, equipment_amount, total_amount)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-        code, o.branch.id, o.court ? o.court.id : null, o.coach ? o.coach.id : null,
-        o.date, o.start, o.end, name, phone, email || null, players,
-        String(input.notes || '').slice(0, 500) || null,
-        String(input.related_code || '').trim().toUpperCase().slice(0, 20) || null,
-        o.courtAmount, o.coachAmount, o.equipmentAmount, o.total,
-      );
-      const bookingId = Number(info.lastInsertRowid);
-      const insEq = db.prepare(`INSERT INTO booking_equipment (booking_id, equipment_id, qty, unit_price, subtotal)
-        VALUES (?,?,?,?,?)`);
-      for (const e of o.equipmentLines) insEq.run(bookingId, e.equipment_id, e.qty, e.unit_price, e.subtotal);
-      return getBookingById(bookingId);
-    });
+  function quoteCart(input) {
+    const r = processCart(input.items, { name: '-', phone: '-', email: null }, false);
+    return {
+      ok: r.ok,
+      total: r.results.filter((x) => x.ok).reduce((s, x) => s + x.total, 0),
+      items: r.results.map(({ err: _e, booking_id: _b, ...rest }) => rest),
+    };
+  }
+
+  function createOrder(input) {
+    const customer = validateCustomer(input);
+    const r = processCart(input.items, customer, true);
+    if (!r.ok) {
+      const bad = r.results.filter((x) => !x.ok);
+      if (input.items.length === 1) throw bad[0].err;
+      throw new AppError(409, 'Sebagian slot di keranjang tidak tersedia', bad.flatMap((x) =>
+        (x.details.length ? x.details : [x.error]).map((d) => `Slot ${x.index + 1}: ${d}`)));
+    }
+    const order = getOrderRow(r.orderId);
+    notifyOrderCreated(order);
+    return orderView(order);
+  }
+
+  /** Booking satu slot (API lama) = pesanan berisi satu item. */
+  function createBooking(input) {
+    const customer = validateCustomer(input);
+    const order = createOrderInternal(input, customer);
+    return getBookingById(db.prepare('SELECT id FROM bookings WHERE order_id = ? ORDER BY id LIMIT 1').get(order.id).id);
+  }
+  function createOrderInternal(item, customer) {
+    const r = processCart([item], customer, true);
+    if (!r.ok) throw r.results[0].err;
+    const order = getOrderRow(r.orderId);
+    notifyOrderCreated(order);
+    return order;
+  }
+
+  function getOrderRow(id) {
+    return db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  }
+
+  function ensureTicketToken(b) {
+    if (b.ticket_token) return b.ticket_token;
+    const t = token();
+    db.prepare('UPDATE bookings SET ticket_token = ? WHERE id = ? AND ticket_token IS NULL').run(t, b.id);
+    return db.prepare('SELECT ticket_token FROM bookings WHERE id = ?').get(b.id).ticket_token;
   }
 
   function getBookingById(id) {
     const b = db.prepare(`SELECT b.*, br.name AS branch_name, br.slug AS branch_slug, br.address AS branch_address,
-        br.whatsapp AS branch_whatsapp, c.name AS court_name, c.type AS court_type, co.name AS coach_name
+        br.whatsapp AS branch_whatsapp, br.maps_url AS branch_maps_url, c.name AS court_name, c.type AS court_type,
+        co.name AS coach_name, o.code AS order_code, o.access_token AS order_token
       FROM bookings b
       JOIN branches br ON br.id = b.branch_id
       LEFT JOIN courts c ON c.id = b.court_id
       LEFT JOIN coaches co ON co.id = b.coach_id
+      LEFT JOIN orders o ON o.id = b.order_id
       WHERE b.id = ?`).get(id);
     if (!b) return null;
-    b.equipment = db.prepare(`SELECT be.qty, be.unit_price, be.subtotal, e.name, e.icon
+    b.ticket_token = ensureTicketToken(b);
+    b.equipment = db.prepare(`SELECT be.equipment_id, be.qty, be.unit_price, be.subtotal, e.name, e.icon
       FROM booking_equipment be JOIN equipment e ON e.id = be.equipment_id WHERE be.booking_id = ?`).all(id);
-    if (b.status === 'pending') {
-      b.expires_at = db.prepare("SELECT datetime(?, ?) AS t").get(b.created_at, `+${config.HOLD_MINUTES} minutes`).t;
-    }
+    if (b.status === 'pending') b.expires_at = holdDeadline(b.created_at);
     b.fnb_orders = fnb.fnbOrdersForBooking(id);
+    const paidLike = ['paid', 'completed'].includes(b.status);
+    b.ticket_url = paidLike ? `/tiket?code=${b.code}&t=${b.ticket_token}` : null;
+    b.order_url = b.order_code ? `/pesanan?code=${b.order_code}&t=${b.order_token}` : null;
+    b.reschedule = rescheduleEligibility(b);
+    if (!paidLike) delete b.ticket_token;
+    delete b.order_token;
     return b;
   }
 
-  function findBooking(code, phone) {
+  function rescheduleEligibility(b) {
+    if (b.status !== 'paid') return { allowed: false, reason: 'Hanya booking lunas yang bisa di-reschedule' };
+    if (b.checked_in_at) return { allowed: false, reason: 'Sudah check-in' };
+    if (b.reschedule_count >= config.RESCHEDULE_MAX) {
+      return { allowed: false, reason: `Sudah di-reschedule ${b.reschedule_count}× (maksimal ${config.RESCHEDULE_MAX}×)` };
+    }
+    if (hoursUntil(b.date, b.start_hour) < config.RESCHEDULE_MIN_HOURS) {
+      return { allowed: false, reason: `Reschedule paling lambat ${config.RESCHEDULE_MIN_HOURS} jam sebelum jadwal main` };
+    }
+    return { allowed: true, min_hours: config.RESCHEDULE_MIN_HOURS, remaining: config.RESCHEDULE_MAX - b.reschedule_count };
+  }
+
+  function orderView(o) {
+    const ids = db.prepare('SELECT id FROM bookings WHERE order_id = ? ORDER BY date, start_hour, id').all(o.id);
+    const bookings = ids.map((r) => getBookingById(r.id));
+    const pay = payments.latestFor('order', o.id);
+    return {
+      code: o.code,
+      access_token: o.access_token,
+      status: o.status,
+      customer_name: o.customer_name,
+      customer_phone: o.customer_phone,
+      customer_email: o.customer_email,
+      total_amount: o.total_amount,
+      payment_method: o.payment_method,
+      created_at: o.created_at,
+      paid_at: o.paid_at,
+      note: o.note,
+      expires_at: o.status === 'pending' ? holdDeadline(o.created_at) : null,
+      url: `/pesanan?code=${o.code}&t=${o.access_token}`,
+      bookings,
+      payment: pay && (pay.status === 'pending' || pay.status === 'paid') ? payments.view(pay) : null,
+    };
+  }
+
+  /** Akses pesanan dengan kode + (no. HP atau token dari tautan). */
+  function findOrderRow(code, auth = {}) {
     expireStaleBookings();
-    const row = db.prepare('SELECT id, customer_phone FROM bookings WHERE code = ?').get(String(code || '').toUpperCase());
+    const o = db.prepare('SELECT * FROM orders WHERE code = ?').get(String(code || '').trim().toUpperCase());
+    const p = normalizePhone(auth.phone);
+    const ok = o && ((auth.t && safeEq(o.access_token, auth.t)) || (p && o.customer_phone === p));
+    if (!ok) throw new AppError(404, 'Pesanan tidak ditemukan. Periksa kode pesanan dan nomor HP.');
+    return o;
+  }
+  function getOrder(code, auth) { return orderView(findOrderRow(code, auth)); }
+
+  function findBooking(code, phone, t) {
+    expireStaleBookings();
+    const row = db.prepare(`SELECT b.id, b.customer_phone, b.ticket_token, o.access_token
+      FROM bookings b LEFT JOIN orders o ON o.id = b.order_id WHERE b.code = ?`).get(String(code || '').trim().toUpperCase());
     const p = normalizePhone(phone);
     // Pesan error disamakan supaya kode booking orang lain tidak bisa ditebak.
-    if (!row || !p || row.customer_phone !== p) throw new AppError(404, 'Booking tidak ditemukan. Periksa kode booking dan nomor HP.');
+    const ok = row && ((p && row.customer_phone === p) || (t && (safeEq(row.ticket_token, t) || safeEq(row.access_token, t))));
+    if (!ok) throw new AppError(404, 'Booking tidak ditemukan. Periksa kode booking dan nomor HP.');
     return getBookingById(row.id);
   }
 
-  function payBooking(code, phone, method) {
-    if (!config.PAYMENT_SIMULATION) throw new AppError(403, 'Pembayaran online belum diaktifkan');
-    if (!config.PAYMENT_METHODS.includes(method)) throw new AppError(400, 'Metode pembayaran tidak valid');
+  // ---------------------------------------------------------- pembayaran
+  /** Tentukan pesanan yang dibayar dari kode OR… / SP… / FB…. */
+  function resolvePayable(code, auth) {
+    const c = String(code || '').trim().toUpperCase();
+    if (c.startsWith('FB')) {
+      const f = fnb.fnbFindOrder(c, auth.phone);
+      if (f.status === 'cancelled') throw new AppError(409, 'Pesanan sudah dibatalkan');
+      return {
+        type: 'fnb', id: f.id, code: f.code, amount: f.total, paid: f.payment_status === 'paid', payable: f.payment_status === 'unpaid',
+        expiresAt: db.prepare("SELECT datetime('now', '+30 minutes') AS t").get().t,
+        customer: { name: f.customer_name, phone: f.customer_phone, email: null },
+      };
+    }
+    let order;
+    if (c.startsWith('SP')) {
+      const b = findBooking(c, auth.phone, auth.t);
+      if (!b.order_id) throw new AppError(409, 'Booking ini tidak memiliki tagihan online');
+      order = getOrderRow(b.order_id);
+    } else {
+      order = findOrderRow(c, auth);
+    }
+    return {
+      type: 'order', id: order.id, code: order.code, amount: order.total_amount, paid: order.status === 'paid',
+      payable: order.status === 'pending', status: order.status, expiresAt: holdDeadline(order.created_at),
+      customer: { name: order.customer_name, phone: order.customer_phone, email: order.customer_email },
+    };
+  }
+
+  async function startPayment(code, auth, method) {
+    const ref = resolvePayable(code, auth);
+    if (!ref.payable) {
+      throw new AppError(409, ref.paid ? 'Pesanan sudah dibayar' : `Pesanan berstatus "${ref.status}", tidak dapat dibayar`);
+    }
+    const p = await payments.start(ref.type, ref, method);
+    return { ref: ref.code, paid: false, payment: payments.view(p) };
+  }
+
+  async function paymentStatus(code, auth) {
+    let ref = resolvePayable(code, auth);
+    let p = payments.pendingFor(ref.type, ref.id) || payments.latestFor(ref.type, ref.id);
+    if (p && p.status === 'pending') {
+      p = await payments.refresh(p);
+      ref = resolvePayable(code, auth);
+    }
+    return { ref: ref.code, paid: ref.paid, status: ref.status || (ref.paid ? 'paid' : 'unpaid'), payment: payments.view(p) };
+  }
+
+  function simulatePayment(code, auth) {
+    const ref = resolvePayable(code, auth);
+    payments.simulate(payments.pendingFor(ref.type, ref.id));
+    return paymentStatus(code, auth);
+  }
+
+  /** Dipanggil (di dalam transaksi) ketika tagihan dinyatakan lunas oleh gateway/kasir. */
+  function onPaid(payment) {
+    if (payment.ref_type === 'fnb') {
+      db.prepare(`UPDATE fnb_orders SET payment_status = 'paid', payment_method = ?, paid_at = datetime('now'),
+        updated_at = datetime('now') WHERE id = ? AND payment_status = 'unpaid'`).run(payment.method, payment.ref_id);
+      return;
+    }
+    const order = getOrderRow(payment.ref_id);
+    if (!order || order.status === 'paid') return;
+    const bookings = db.prepare('SELECT * FROM bookings WHERE order_id = ?').all(order.id);
+    if (order.status !== 'pending') {
+      // Pembayaran masuk setelah pesanan kedaluwarsa/dibatalkan: aktifkan lagi bila slotnya masih kosong.
+      const clash = bookings.some((b) =>
+        (b.court_id && q.courtConflict.get(b.court_id, b.date, b.end_hour, b.start_hour, b.id))
+        || (b.coach_id && q.coachConflict.get(b.coach_id, b.date, b.end_hour, b.start_hour, b.id))
+        || hoursUntil(b.date, b.end_hour) <= 0);
+      if (clash || order.status === 'cancelled') {
+        const note = `Pembayaran ${rupiah(payment.amount)} diterima setelah pesanan ${order.status === 'cancelled' ? 'dibatalkan' : 'kedaluwarsa'} dan slot tidak bisa dipulihkan — perlu refund.`;
+        db.prepare('UPDATE orders SET note = ? WHERE id = ?').run(note, order.id);
+        for (const b of bookings) logEvent(b.id, 'refund_needed', note);
+        notifier.queue('refund_needed', order.customer_phone,
+          `Halo ${order.customer_name}, pembayaran pesanan *${order.code}* sebesar ${rupiah(payment.amount)} sudah kami terima, namun slot sudah tidak tersedia karena batas waktu pembayaran terlewat. Tim kami akan menghubungi Anda untuk pengembalian dana.`,
+          order.code);
+        return;
+      }
+    }
+    db.prepare(`UPDATE orders SET status = 'paid', payment_method = ?, paid_at = datetime('now') WHERE id = ?`)
+      .run(payment.method, order.id);
+    db.prepare(`UPDATE bookings SET status = 'paid', payment_method = ?, paid_at = datetime('now')
+      WHERE order_id = ? AND status IN ('pending','expired')`).run(payment.method, order.id);
+    for (const b of bookings) logEvent(b.id, 'paid', `${METHOD_LABEL[payment.method] || payment.method} · ${payment.external_id}`);
+    notifyOrderPaid(getOrderRow(order.id));
+  }
+
+  async function payBooking(code, phone, method) {
+    if (!config.PAYMENT_SIMULATION) throw new AppError(403, 'Gunakan halaman pembayaran untuk membayar via QRIS / Virtual Account');
     const b = findBooking(code, phone);
     if (b.status !== 'pending') throw new AppError(409, `Booking berstatus "${b.status}", tidak dapat dibayar`);
-    db.prepare("UPDATE bookings SET status = 'paid', payment_method = ?, paid_at = datetime('now') WHERE id = ?")
-      .run(method, b.id);
+    await startPayment(code, { phone }, method);
+    await simulatePayment(code, { phone });
     return getBookingById(b.id);
   }
 
-  function cancelBooking(code, phone) {
-    const b = findBooking(code, phone);
+  async function fnbPayOrder(code, phone, method) {
+    if (!config.PAYMENT_SIMULATION) throw new AppError(403, 'Gunakan halaman pembayaran untuk membayar via QRIS / Virtual Account');
+    const o = fnb.fnbFindOrder(code, phone);
+    if (o.status === 'cancelled') throw new AppError(409, 'Pesanan sudah dibatalkan');
+    if (o.payment_status === 'paid') throw new AppError(409, 'Pesanan sudah dibayar');
+    await startPayment(code, { phone }, method);
+    await simulatePayment(code, { phone });
+    return fnb.fnbFindOrder(code, phone);
+  }
+
+  // ----------------------------------------------------------- pembatalan
+  function cancelOrderRow(order, reason) {
+    transaction(db, () => {
+      db.prepare("UPDATE orders SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ? AND status = 'pending'").run(order.id);
+      db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now') WHERE order_id = ? AND status = 'pending'").run(order.id);
+      q.cancelOrphanFnb.run();
+    });
+    payments.cancelPendingFor('order', order.id);
+    notifier.queue('order_cancelled', order.customer_phone,
+      `Pesanan *${order.code}* dibatalkan${reason ? ` (${reason})` : ''}. Slot yang dipesan sudah dilepas.`, order.code);
+  }
+
+  function cancelOrder(code, auth) {
+    const o = findOrderRow(code, auth);
+    if (o.status !== 'pending') throw new AppError(409, `Pesanan berstatus "${o.status}", tidak dapat dibatalkan`);
+    cancelOrderRow(o);
+    return orderView(getOrderRow(o.id));
+  }
+
+  function cancelBooking(code, phone, t) {
+    const b = findBooking(code, phone, t);
     if (b.status === 'pending') {
-      // boleh batal kapan saja sebelum dibayar
+      // Belum dibayar: seluruh isi keranjang dibatalkan karena tagihannya satu.
+      if (b.order_id) cancelOrderRow(getOrderRow(b.order_id));
+      else db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(b.id);
     } else if (b.status === 'paid') {
       if (hoursUntil(b.date, b.start_hour) < config.CANCEL_MIN_HOURS) {
         throw new AppError(409, `Booking yang sudah dibayar hanya bisa dibatalkan maksimal ${config.CANCEL_MIN_HOURS} jam sebelum jadwal main. Silakan hubungi cabang.`);
       }
+      db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(b.id);
+      logEvent(b.id, 'cancelled', 'Dibatalkan pelanggan');
+      notifier.queue('booking_cancelled', b.customer_phone,
+        `Booking *${b.code}* (${slotLabel(b)}) sudah dibatalkan. Pengembalian dana mengikuti kebijakan cabang; tim kami akan menghubungi Anda.`, b.code);
     } else {
       throw new AppError(409, `Booking berstatus "${b.status}", tidak dapat dibatalkan`);
     }
-    db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(b.id);
     q.cancelOrphanFnb.run();
     return getBookingById(b.id);
+  }
+
+  // ------------------------------------------------------------ reschedule
+  function rescheduleBooking(code, auth, input) {
+    const b = findBooking(code, auth.phone, auth.t);
+    const elig = rescheduleEligibility(b);
+    if (!elig.allowed) throw new AppError(409, 'Booking tidak dapat di-reschedule', [elig.reason]);
+    const dur = b.end_hour - b.start_hour;
+    const date = String(input.date || '');
+    const start = Number(input.start_hour);
+    const courtId = b.court_id ? Number(input.court_id || b.court_id) : null;
+    if (date === b.date && start === b.start_hour && courtId === b.court_id) {
+      throw new AppError(400, 'Jadwal baru sama dengan jadwal sekarang');
+    }
+    const order = {
+      branch: b.branch_id, date, start_hour: start, end_hour: start + dur, court_id: courtId, coach_id: b.coach_id,
+      equipment: b.equipment.map((e) => ({ id: e.equipment_id, qty: e.qty })),
+    };
+    const check = () => {
+      const o = buildOrder(order, b.id);
+      if (o.total > b.total_amount) {
+        throw new AppError(409, 'Harga jadwal baru lebih mahal', [
+          `Jadwal baru ${rupiah(o.total)}, booking Anda ${rupiah(b.total_amount)} (selisih ${rupiah(o.total - b.total_amount)}). Pilih jam dengan harga sama atau lebih murah (mis. di luar jam sibuk), atau hubungi cabang.`]);
+      }
+      return o;
+    };
+    expireStaleBookings();
+    if (input.preview) {
+      const o = check();
+      return {
+        ok: true, date, start_hour: start, end_hour: start + dur, court_name: o.court ? o.court.name : null,
+        new_total: o.total, paid_total: b.total_amount,
+        note: o.total < b.total_amount ? `Harga jadwal baru ${rupiah(o.total)}; selisih ${rupiah(b.total_amount - o.total)} tidak dikembalikan.` : null,
+      };
+    }
+    const from = slotLabel(b);
+    transaction(db, () => {
+      const o = check();
+      db.prepare(`UPDATE bookings SET date = ?, start_hour = ?, end_hour = ?, court_id = ?,
+          reschedule_count = reschedule_count + 1, rescheduled_at = datetime('now'), reminder_sent_at = NULL
+        WHERE id = ?`).run(o.date, o.start, o.end, o.court ? o.court.id : null, b.id);
+      // Pesanan F&B antar-ke-lapangan yang belum diproses ikut pindah jadwal.
+      db.prepare(`UPDATE fnb_orders SET order_date = ?, serve_hour = ?, court_id = ?, updated_at = datetime('now')
+        WHERE booking_id = ? AND status = 'received' AND service_type = 'court'`).run(o.date, o.start, o.court ? o.court.id : null, b.id);
+      logEvent(b.id, 'rescheduled', `${from} → ${o.court ? o.court.name : 'Tanpa lapangan'} · ${fmtDay(o.date)} · ${pad(o.start)}.00–${pad(o.end)}.00`);
+    });
+    const nb = getBookingById(b.id);
+    notifier.queue('booking_rescheduled', nb.customer_phone,
+      `Jadwal booking *${nb.code}* berhasil diubah ✅\n\nSebelumnya: ${from}\nMenjadi: *${slotLabel(nb)}*\n\nE-tiket tetap sama: ${ticketUrl({ code: nb.code, ticket_token: nb.ticket_token })}`, nb.code);
+    return nb;
+  }
+
+  // --------------------------------------------------------------- e-tiket
+  function ticketView(b) {
+    const valid = b.status === 'paid' && !b.checked_in_at;
+    let state = 'invalid';
+    if (b.status === 'paid') state = b.checked_in_at ? 'checked_in' : 'valid';
+    else if (b.status === 'completed') state = 'used';
+    else if (b.status === 'pending') state = 'unpaid';
+    const phone = String(b.customer_phone || '');
+    return {
+      code: b.code, status: b.status, state, valid,
+      branch_name: b.branch_name, branch_slug: b.branch_slug, branch_address: b.branch_address,
+      branch_whatsapp: b.branch_whatsapp, branch_maps_url: b.branch_maps_url,
+      date: b.date, start_hour: b.start_hour, end_hour: b.end_hour,
+      court_id: b.court_id, court_name: b.court_name, court_type: b.court_type, coach_id: b.coach_id, coach_name: b.coach_name,
+      court_amount: b.court_amount, coach_amount: b.coach_amount, equipment_amount: b.equipment_amount,
+      equipment: b.equipment.map((e) => ({ name: e.name, qty: e.qty, icon: e.icon })),
+      players: b.players, customer_name: b.customer_name,
+      customer_phone_masked: phone.length > 6 ? `${phone.slice(0, 4)}••••${phone.slice(-3)}` : phone,
+      order_code: b.order_code, checked_in_at: b.checked_in_at, reschedule_count: b.reschedule_count,
+      reschedule: b.reschedule, total_amount: b.total_amount, payment_method: b.payment_method, paid_at: b.paid_at,
+      qr_svg: ['paid', 'completed'].includes(b.status) ? qrSvg(ticketUrl({ code: b.code, ticket_token: b.ticket_token })) : null,
+    };
+  }
+
+  function getTicket(code, t) {
+    expireStaleBookings();
+    const row = db.prepare('SELECT id, ticket_token FROM bookings WHERE code = ?').get(String(code || '').trim().toUpperCase());
+    if (!row || !t || !safeEq(row.ticket_token, t)) throw new AppError(404, 'E-tiket tidak ditemukan. Buka dari tautan WhatsApp atau halaman Cek Pesanan.');
+    const b = getBookingById(row.id);
+    if (!['paid', 'completed'].includes(b.status)) b.ticket_token = row.ticket_token;
+    return ticketView(b);
+  }
+
+  function adminTicket(code) {
+    const row = db.prepare('SELECT id FROM bookings WHERE code = ?').get(String(code || '').trim().toUpperCase());
+    if (!row) throw new AppError(404, 'Kode booking tidak ditemukan');
+    const b = getBookingById(row.id);
+    b.ticket_token = b.ticket_token || db.prepare('SELECT ticket_token FROM bookings WHERE id = ?').get(row.id).ticket_token;
+    return ticketView(b);
+  }
+
+  function adminCheckIn(code) {
+    const row = db.prepare('SELECT * FROM bookings WHERE code = ?').get(String(code || '').trim().toUpperCase());
+    if (!row) throw new AppError(404, 'Kode booking tidak ditemukan');
+    if (row.status !== 'paid') throw new AppError(409, `Tiket tidak berlaku (status "${row.status}")`);
+    if (row.checked_in_at) throw new AppError(409, 'Tiket ini sudah check-in sebelumnya');
+    const today = nowParts().date;
+    if (row.date !== today) throw new AppError(409, `Tiket ini untuk ${fmtDay(row.date)}, bukan hari ini`);
+    db.prepare("UPDATE bookings SET checked_in_at = datetime('now') WHERE id = ?").run(row.id);
+    logEvent(row.id, 'checked_in', 'Check-in di kasir');
+    return adminTicket(row.code);
+  }
+
+  // ------------------------------------------------------------ notifikasi
+  function notifyOrderCreated(o) {
+    const items = db.prepare('SELECT id FROM bookings WHERE order_id = ? ORDER BY date, start_hour').all(o.id).map((r) => getBookingById(r.id));
+    notifier.queue('order_created', o.customer_phone, [
+      `Halo ${o.customer_name}, pesanan SiPadel *${o.code}* sudah kami terima.`,
+      '',
+      ...items.map((b) => `• ${slotLabel(b)}`),
+      '',
+      `Total: *${rupiah(o.total_amount)}*`,
+      `Selesaikan pembayaran (QRIS / Virtual Account) sebelum *${fmtClock(holdDeadline(o.created_at))} WIB*:`,
+      orderUrl(o),
+      '',
+      'Bila lewat batas waktu, slot otomatis dilepas.',
+    ].join('\n'), o.code);
+  }
+
+  function notifyOrderPaid(o) {
+    const items = db.prepare('SELECT id FROM bookings WHERE order_id = ? ORDER BY date, start_hour').all(o.id).map((r) => getBookingById(r.id));
+    notifier.queue('order_paid', o.customer_phone, [
+      `Pembayaran *${o.code}* berhasil ✅ (${METHOD_LABEL[o.payment_method] || o.payment_method}, ${rupiah(o.total_amount)})`,
+      '',
+      'E-tiket Anda:',
+      ...items.filter((b) => b.status === 'paid').flatMap((b) => [`• *${b.code}* — ${slotLabel(b)}`, `  ${ticketUrl({ code: b.code, ticket_token: b.ticket_token })}`]),
+      '',
+      'Tunjukkan QR e-tiket di kasir saat datang.',
+      `Perlu ganti jadwal? Buka e-tiket → Reschedule (paling lambat ${config.RESCHEDULE_MIN_HOURS} jam sebelum main).`,
+    ].join('\n'), o.code);
+  }
+
+  /** Kirim pengingat WhatsApp N jam sebelum jadwal main (dipanggil berkala). */
+  function sendDueReminders() {
+    const today = nowParts().date;
+    const rows = db.prepare(`SELECT id, date, start_hour FROM bookings WHERE status = 'paid' AND reminder_sent_at IS NULL
+      AND date IN (?, ?)`).all(today, addDays(today, 1));
+    let n = 0;
+    for (const r of rows) {
+      const left = hoursUntil(r.date, r.start_hour);
+      if (left <= 0 || left > config.WA_REMINDER_HOURS) continue;
+      const b = getBookingById(r.id);
+      notifier.queue('reminder', b.customer_phone,
+        `⏰ Pengingat main padel: *${slotLabel(b)}*.\nDatang 15 menit lebih awal ya. E-tiket: ${ticketUrl({ code: b.code, ticket_token: b.ticket_token })}`, b.code);
+      db.prepare("UPDATE bookings SET reminder_sent_at = datetime('now') WHERE id = ?").run(r.id);
+      n++;
+    }
+    return n;
+  }
+
+  /** Pekerjaan latar: lepas slot kedaluwarsa, kirim pengingat, kirim ulang WA yang gagal. */
+  function startBackground(intervalMs = 60 * 1000) {
+    const tick = () => {
+      try { expireStaleBookings(); sendDueReminders(); } catch (err) { console.error(err); }
+      notifier.flush().catch(() => {});
+    };
+    const timer = setInterval(tick, intervalMs);
+    timer.unref();
+    setImmediate(tick);
+    return () => clearInterval(timer);
   }
 
   // -------------------------------------------------------------- admin
@@ -483,15 +974,20 @@ function createServices(db) {
     if (date) { where.push('b.date = ?'); params.push(date); }
     if (status) { where.push('b.status = ?'); params.push(status); }
     if (search) {
-      where.push('(b.code LIKE ? OR b.customer_name LIKE ? OR b.customer_phone LIKE ?)');
+      where.push('(b.code LIKE ? OR b.customer_name LIKE ? OR b.customer_phone LIKE ? OR o.code LIKE ?)');
       const s = `%${search}%`;
-      params.push(s, s, s);
+      params.push(s, s, s, s);
     }
     const lim = Math.min(Math.max(Number(limit) || 200, 1), 500);
-    return db.prepare(`SELECT b.*, br.name AS branch_name, c.name AS court_name, co.name AS coach_name,
+    return db.prepare(`SELECT b.id, b.code, b.branch_id, b.court_id, b.coach_id, b.date, b.start_hour, b.end_hour,
+        b.customer_name, b.customer_phone, b.customer_email, b.players, b.notes, b.related_code, b.total_amount,
+        b.status, b.payment_method, b.created_at, b.paid_at, b.cancelled_at, b.reschedule_count, b.rescheduled_at,
+        b.checked_in_at, o.code AS order_code, o.note AS order_note,
+        br.name AS branch_name, c.name AS court_name, co.name AS coach_name,
         (SELECT group_concat(e.name || ' ×' || be.qty, ', ') FROM booking_equipment be
           JOIN equipment e ON e.id = be.equipment_id WHERE be.booking_id = b.id) AS equipment_summary
       FROM bookings b JOIN branches br ON br.id = b.branch_id
+      LEFT JOIN orders o ON o.id = b.order_id
       LEFT JOIN courts c ON c.id = b.court_id LEFT JOIN coaches co ON co.id = b.coach_id
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY b.date DESC, b.start_hour DESC, b.id DESC LIMIT ${lim}`).all(...params);
@@ -511,11 +1007,19 @@ function createServices(db) {
     if (!ADMIN_TRANSITIONS[b.status].includes(status)) {
       throw new AppError(409, `Tidak bisa mengubah status dari "${b.status}" ke "${status}"`);
     }
+    const order = b.order_id ? getOrderRow(b.order_id) : null;
     if (status === 'paid') {
-      db.prepare("UPDATE bookings SET status='paid', paid_at=datetime('now'), payment_method=? WHERE id=?")
-        .run(paymentMethod || 'kasir', b.id);
+      if (order && order.status === 'pending') {
+        // Lunas di kasir = seluruh pesanan (satu tagihan) lunas.
+        payments.recordManual('order', { id: order.id, code: order.code, amount: order.total_amount }, paymentMethod || 'kasir');
+      } else {
+        db.prepare("UPDATE bookings SET status='paid', paid_at=datetime('now'), payment_method=? WHERE id=?")
+          .run(paymentMethod || 'kasir', b.id);
+      }
     } else if (status === 'cancelled') {
-      db.prepare("UPDATE bookings SET status='cancelled', cancelled_at=datetime('now') WHERE id=?").run(b.id);
+      if (b.status === 'pending' && order && order.status === 'pending') cancelOrderRow(order, 'dibatalkan admin');
+      else db.prepare("UPDATE bookings SET status='cancelled', cancelled_at=datetime('now') WHERE id=?").run(b.id);
+      logEvent(b.id, 'cancelled', 'Dibatalkan admin');
       q.cancelOrphanFnb.run();
     } else {
       db.prepare('UPDATE bookings SET status=? WHERE id=?').run(status, b.id);
@@ -523,12 +1027,23 @@ function createServices(db) {
     return getBookingById(b.id);
   }
 
+  function adminBookingEvents(id) {
+    return db.prepare('SELECT action, detail, created_at FROM booking_events WHERE booking_id = ? ORDER BY id').all(Number(id));
+  }
+
   return {
     ...fnb,
+    fnbPayOrder,
     listBranches, branchDetail, schedule, listEquipment, listCoaches,
     quote, createBooking, findBooking, payBooking, cancelBooking,
-    adminSummary, adminListBookings, adminSetStatus,
-    _internal: { isPeak, courtPrice, normalizePhone, expireStaleBookings },
+    quoteCart, createOrder, getOrder, cancelOrder,
+    startPayment, paymentStatus, simulatePayment, handleMidtransNotification: (body) => payments.handleMidtransNotification(body),
+    rescheduleBooking, getTicket,
+    adminSummary, adminListBookings, adminSetStatus, adminTicket, adminCheckIn, adminBookingEvents,
+    adminNotifications: (opts) => notifier.list(opts),
+    sendDueReminders, startBackground,
+    paymentProvider: payments.provider,
+    _internal: { isPeak, courtPrice, normalizePhone, expireStaleBookings, notifier, payments },
   };
 }
 

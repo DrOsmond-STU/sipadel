@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>E-Tiket — SiPadel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css?v=4">
+</head>
+<body>
+<div class="page-hero no-print">
+  <div class="container">
+    <span class="eyebrow">E-Tiket</span>
+    <h1>E-Tiket Lapangan</h1>
+    <p>Tunjukkan kode QR ini di kasir saat datang. Simpan halaman ini atau buka lagi dari pesan WhatsApp.</p>
+  </div>
+</div>
+<main class="page-body">
+  <div class="container" style="max-width:980px">
+    <div id="err"></div>
+    <div id="ticket"></div>
+  </div>
+</main>
+<script src="/js/common.js?v=4"></script>
+<script>
+(async function () {
+  const { api, esc, rupiah, hh, fmtDate, fmtDateTime, addDays, DAYS_SHORT, PAYMENT_LABEL } = SP;
+  const $ = (id) => document.getElementById(id);
+  const code = (SP.qs('code') || '').toUpperCase();
+  const t = SP.qs('t') || '';
+  const cfg = await SP.getConfig();
+  const adminToken = localStorage.getItem('sipadel_admin');
+  let tk;
+
+  if (!code || !t) {
+    $('err').innerHTML = '<div class="alert alert-error">Tautan e-tiket tidak lengkap. Buka dari pesan WhatsApp atau dari halaman <a href="/cek-booking">Cek Pesanan</a>.</div>';
+    return;
+  }
+
+  const STATE = {
+    valid: ['Tiket berlaku', 'ok', 'Tunjukkan QR ini ke kasir untuk check-in.'],
+    checked_in: ['Sudah check-in', 'info', 'Selamat bermain!'],
+    used: ['Sudah digunakan', 'muted', 'Sesi main ini sudah selesai.'],
+    unpaid: ['Belum dibayar', 'warn', 'E-tiket berlaku setelah pembayaran diterima.'],
+    invalid: ['Tidak berlaku', 'bad', 'Booking ini dibatalkan atau kedaluwarsa.'],
+  };
+
+  function gcalLink(x) {
+    const d = x.date.replace(/-/g, '');
+    const p = (h) => `${String(h).padStart(2, '0')}0000`;
+    const q = new URLSearchParams({
+      action: 'TEMPLATE', text: `Main padel — ${x.branch_name}`, dates: `${d}T${p(x.start_hour)}/${d}T${p(x.end_hour)}`, ctz: 'Asia/Jakarta',
+      location: `${x.branch_name}, ${x.branch_address}`, details: `${x.court_name || ''} · Kode booking ${x.code}\n${location.href}`,
+    });
+    return `https://calendar.google.com/calendar/render?${q}`;
+  }
+
+  async function load() {
+    try {
+      tk = await api(`/tickets/${encodeURIComponent(code)}?t=${encodeURIComponent(t)}`);
+    } catch (err) { $('err').innerHTML = SP.errorHtml(err); return; }
+    const [label, tone, hint] = STATE[tk.state] || STATE.invalid;
+    const extras = [];
+    if (tk.coach_name) extras.push(`🧑‍🏫 ${esc(tk.coach_name)}`);
+    for (const e of tk.equipment) extras.push(`${esc(e.icon || '🎾')} ${esc(e.name)} ×${e.qty}`);
+    $('ticket').innerHTML = `
+      <div class="ticket-layout">
+        <article class="eticket" aria-label="E-tiket ${esc(tk.code)}">
+          <div class="ticket-top">
+            <div class="brand-mini">Si<b>Padel</b></div>
+            <span class="t-state t-${tone}">${esc(label)}</span>
+          </div>
+          <div class="ticket-when">
+            <div class="small">${fmtDate(tk.date)}</div>
+            <div class="t-time">${hh(tk.start_hour)} – ${hh(tk.end_hour)}</div>
+            <div class="t-place">${tk.court_name ? esc(tk.court_name) : 'Tanpa sewa lapangan'}<span>${esc(tk.branch_name)}</span></div>
+          </div>
+          <div class="ticket-cut" aria-hidden="true"></div>
+          <div class="ticket-qr">
+            ${tk.qr_svg ? `<div class="qr-box">${tk.qr_svg}</div>` : '<div class="qr-box qr-void">QR terbit setelah lunas</div>'}
+            <div class="t-code">${esc(tk.code)}</div>
+            <div class="small muted center">${esc(hint)}</div>
+          </div>
+          <dl class="kv ticket-kv">
+            <dt>Nama</dt><dd>${esc(tk.customer_name)} · ${esc(tk.customer_phone_masked)}</dd>
+            <dt>Pemain</dt><dd>${tk.players} orang</dd>
+            ${extras.length ? `<dt>Tambahan</dt><dd>${extras.join('<br>')}</dd>` : ''}
+            <dt>Alamat</dt><dd>${esc(tk.branch_address)}</dd>
+            ${tk.order_code ? `<dt>Pesanan</dt><dd>${esc(tk.order_code)}${tk.payment_method ? ` · ${esc(PAYMENT_LABEL[tk.payment_method] || tk.payment_method)}` : ''}</dd>` : ''}
+            ${tk.checked_in_at ? `<dt>Check-in</dt><dd>${fmtDateTime(tk.checked_in_at)}</dd>` : ''}
+            ${tk.reschedule_count ? `<dt>Reschedule</dt><dd>${tk.reschedule_count}× </dd>` : ''}
+          </dl>
+        </article>
+
+        <div class="no-print">
+          ${adminToken && tk.state === 'valid' ? `<div class="card staff-card"><h3>Petugas kasir</h3>
+            <p class="small muted" style="margin-top:0">Anda masuk sebagai admin. Cocokkan nama pemesan, lalu check-in.</p>
+            <button type="button" class="btn btn-primary btn-block" id="checkin">✓ Check-in sekarang</button></div>` : ''}
+          <div class="card">
+            <h3>Simpan &amp; bagikan</h3>
+            <div class="btn-stack">
+              <button type="button" class="btn btn-outline" onclick="window.print()">Cetak / simpan PDF</button>
+              <a class="btn btn-outline" target="_blank" rel="noopener" href="${gcalLink(tk)}">Tambah ke Google Calendar</a>
+              ${tk.branch_maps_url ? `<a class="btn btn-outline" target="_blank" rel="noopener" href="${esc(tk.branch_maps_url)}">Petunjuk arah</a>` : ''}
+              <a class="btn btn-outline" target="_blank" rel="noopener" href="https://wa.me/${esc(tk.branch_whatsapp)}?text=${encodeURIComponent(`Halo ${tk.branch_name}, saya ingin menanyakan booking ${tk.code}.`)}">Hubungi cabang</a>
+            </div>
+          </div>
+          <section class="card" id="reschedule"></section>
+        </div>
+      </div>`;
+    renderReschedule();
+    const ci = $('checkin');
+    if (ci) {
+      ci.addEventListener('click', async () => {
+        ci.disabled = true;
+        try {
+          await api(`/admin/tickets/${tk.code}/checkin`, { token: adminToken, body: {} });
+          SP.toast('Check-in berhasil'); load();
+        } catch (err) { SP.toast(err.message); ci.disabled = false; }
+      });
+    }
+  }
+
+  // --------------------------------------------------------------- reschedule mandiri
+  const rs = { date: null, schedule: null, pick: null };
+  async function renderReschedule() {
+    const el = $('reschedule');
+    const r = tk.reschedule || {};
+    if (!r.allowed) {
+      el.innerHTML = `<h3>Reschedule</h3><p class="small muted" style="margin:0">${esc(r.reason || 'Tidak tersedia untuk tiket ini.')}</p>
+        <p class="small muted">Ketentuan: paling lambat ${cfg.reschedule_min_hours} jam sebelum main, maksimal ${cfg.reschedule_max}× per booking. Butuh bantuan? Hubungi cabang.</p>`;
+      return;
+    }
+    const days = [];
+    for (let i = 0; i <= Math.min(13, cfg.booking_window_days); i++) days.push(addDays(cfg.today, i));
+    rs.date = rs.date || tk.date;
+    if (!days.includes(rs.date)) days.push(rs.date);
+    el.innerHTML = `<h3>Reschedule</h3>
+      <p class="small muted" style="margin-top:0">Pindah ke jam lain di ${esc(tk.branch_name)} dengan durasi sama (${tk.end_hour - tk.start_hour} jam). Bisa ${r.remaining}× lagi, ke slot dengan harga sama atau lebih murah. Selisih harga tidak dikembalikan.</p>
+      <div class="date-strip" id="rs-dates">${days.map((d) => {
+        const dt = new Date(d + 'T00:00:00Z');
+        return `<button type="button" data-date="${d}" class="${d === rs.date ? 'active' : ''}"><small>${d === cfg.today ? 'Hari ini' : DAYS_SHORT[dt.getUTCDay()]}</small><b>${dt.getUTCDate()}</b></button>`;
+      }).join('')}</div>
+      <div id="rs-opts">${SP.loadingHtml()}</div>
+      <div id="rs-confirm"></div>`;
+    el.querySelector('#rs-dates').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-date]'); if (!b) return;
+      rs.date = b.dataset.date; rs.pick = null; renderReschedule();
+    });
+    try {
+      rs.schedule = await api(`/branches/${tk.branch_slug}/schedule?date=${rs.date}`);
+      renderOptions();
+    } catch (err) { $('rs-opts').innerHTML = SP.errorHtml(err); }
+  }
+
+  function renderOptions() {
+    const s = rs.schedule;
+    const dur = tk.end_hour - tk.start_hour;
+    const isSelf = (h, courtId) => rs.date === tk.date && courtId === tk.court_id && h >= tk.start_hour && h < tk.end_hour;
+    const rows = [];
+    let hiddenPricier = 0;
+    if (tk.court_id) {
+      for (const c of s.courts) {
+        const opts = [];
+        for (const sl of c.slots) {
+          const h = sl.hour;
+          if (h + dur > s.branch.close_hour) continue;
+          let ok = true; let price = 0;
+          for (let x = h; x < h + dur; x++) {
+            const cell = c.slots.find((y) => y.hour === x);
+            if (!cell || (cell.status !== 'available' && !(cell.status === 'booked' && isSelf(x, c.id)))) { ok = false; break; }
+            price += cell.price;
+          }
+          if (!ok || (rs.date === tk.date && h === tk.start_hour && c.id === tk.court_id)) continue;
+          opts.push({ h, court: c, price, cheaper: price <= tk.court_amount });
+        }
+        const ok = opts.filter((o) => o.cheaper);
+        hiddenPricier += opts.length - ok.length;
+        if (ok.length) rows.push({ label: c.name, opts: ok });
+      }
+    } else if (tk.coach_id) {
+      const c = s.coaches.find((x) => x.id === tk.coach_id);
+      const opts = [];
+      for (const sl of (c ? c.slots : [])) {
+        const h = sl.hour;
+        let ok = h + dur <= s.branch.close_hour;
+        for (let x = h; ok && x < h + dur; x++) {
+          const cell = c.slots.find((y) => y.hour === x);
+          ok = cell && (cell.status === 'available' || (cell.status === 'booked' && rs.date === tk.date && x >= tk.start_hour && x < tk.end_hour));
+        }
+        if (ok && !(rs.date === tk.date && h === tk.start_hour)) opts.push({ h, court: null, price: null, cheaper: true });
+      }
+      if (opts.length) rows.push({ label: c.name, opts });
+    }
+    $('rs-opts').innerHTML = rows.length ? rows.map((r) => `<div class="rs-row"><div class="rs-label">${esc(r.label)}</div><div class="rs-times">${r.opts.map((o) =>
+      `<button type="button" class="rs-time ${rs.pick && rs.pick.h === o.h && rs.pick.court_id === (o.court && o.court.id) ? 'on' : ''}" ${o.cheaper ? '' : 'disabled'}
+        data-h="${o.h}" data-court="${o.court ? o.court.id : ''}" title="${o.cheaper ? '' : 'Lebih mahal dari booking Anda'}">${hh(o.h)}${o.price !== null ? `<small>${o.cheaper ? Math.round(o.price / 1000) + 'rb' : 'lebih mahal'}</small>` : ''}</button>`).join('')}</div></div>`).join('')
+      : '<p class="small muted">Tidak ada slot dengan harga sama atau lebih murah di tanggal ini. Coba tanggal lain.</p>';
+    if (hiddenPricier) $('rs-opts').insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:.6rem 0 0">${hiddenPricier} slot lain yang kosong tidak ditampilkan karena lebih mahal dari booking Anda (mis. jam sibuk atau lapangan indoor).</p>`);
+  }
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('.rs-time');
+    if (b && !b.disabled) {
+      rs.pick = { h: Number(b.dataset.h), court_id: b.dataset.court ? Number(b.dataset.court) : null };
+      renderOptions();
+      const box = $('rs-confirm');
+      box.innerHTML = SP.loadingHtml('Memeriksa slot…');
+      try {
+        const pv = await api(`/bookings/${tk.code}/reschedule`, { body: { t, date: rs.date, start_hour: rs.pick.h, court_id: rs.pick.court_id, preview: true } });
+        box.innerHTML = `<div class="rs-sum">
+          <div><span class="small muted">Dari</span><b>${fmtDate(tk.date)} · ${hh(tk.start_hour)}–${hh(tk.end_hour)}</b><span class="small">${esc(tk.court_name || '')}</span></div>
+          <div class="rs-arrow" aria-hidden="true">→</div>
+          <div><span class="small muted">Menjadi</span><b>${fmtDate(pv.date)} · ${hh(pv.start_hour)}–${hh(pv.end_hour)}</b><span class="small">${esc(pv.court_name || '')}</span></div>
+        </div>
+        ${pv.note ? `<p class="small muted">${esc(pv.note)}</p>` : ''}
+        <button type="button" class="btn btn-primary btn-block" id="rs-go">Pindahkan jadwal</button>`;
+      } catch (err) { box.innerHTML = SP.errorHtml(err); }
+      return;
+    }
+    if (e.target.id === 'rs-go') {
+      e.target.disabled = true;
+      try {
+        await api(`/bookings/${tk.code}/reschedule`, { body: { t, date: rs.date, start_hour: rs.pick.h, court_id: rs.pick.court_id } });
+        SP.toast('Jadwal berhasil dipindah');
+        rs.pick = null; rs.date = null;
+        await load();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) { $('rs-confirm').innerHTML = SP.errorHtml(err); }
+    }
+  });
+
+  await load();
+  if (location.hash === '#reschedule' && $('reschedule')) $('reschedule').scrollIntoView({ behavior: 'smooth' });
+})();
+</script>
+</body>
+</html>
