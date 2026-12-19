@@ -6,7 +6,7 @@
   <title>SiPadel — Sistem Informasi Padel | Booking Lapangan Padel Online</title>
   <meta name="description" content="Booking lapangan padel online, cek jadwal tiap cabang, sewa raket & peralatan, dan pesan pelatih pendamping di SiPadel.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -15,49 +15,59 @@
 <section class="hero">
   <div class="container grid">
     <div>
-      <span class="pill">🎾 Olahraga raket dengan pertumbuhan tercepat di dunia</span>
-      <h1>Main Padel Jadi <span>Lebih Mudah</span>, Kapan Saja.</h1>
-      <p class="lead">Cek jadwal lapangan real-time di setiap cabang, booking dalam hitungan menit, sewa raket & sepatu, hingga pesan pelatih pendamping — semua di SiPadel.</p>
+      <span class="pill"><i></i>Olahraga raket dengan pertumbuhan tercepat</span>
+      <h1>Main <span>Padel</span><br><span class="outline">Tanpa</span> Ribet.</h1>
+      <p class="lead">Cek jadwal lapangan real-time di setiap cabang, booking dalam hitungan menit, sewa raket & sepatu, pesan pelatih, sampai makan setelah main — semua di SiPadel.</p>
       <div class="cta">
         <a href="/booking" class="btn btn-accent btn-lg">Booking Lapangan</a>
         <a href="/jadwal" class="btn btn-ghost btn-lg">Lihat Jadwal</a>
       </div>
-      <div class="stats">
-        <div><b id="stat-branch">–</b><span>Cabang</span></div>
-        <div><b id="stat-court">–</b><span>Lapangan</span></div>
-        <div><b id="stat-coach">–</b><span>Pelatih profesional</span></div>
-        <div><b id="stat-price">–</b><span>Harga mulai / jam</span></div>
-      </div>
     </div>
     <div class="hero-art" aria-hidden="true">
-      <!-- Ilustrasi lapangan padel (tampak atas) -->
-      <svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
-        <rect x="4" y="4" width="392" height="212" rx="10" fill="#1e7fd0" stroke="#e2f3ff" stroke-width="5"/>
-        <rect x="14" y="14" width="372" height="192" rx="4" fill="#1767b0"/>
-        <line x1="200" y1="14" x2="200" y2="206" stroke="#fff" stroke-width="4" stroke-dasharray="6 4"/>
-        <line x1="70" y1="14" x2="70" y2="206" stroke="#fff" stroke-width="3"/>
-        <line x1="330" y1="14" x2="330" y2="206" stroke="#fff" stroke-width="3"/>
-        <line x1="70" y1="110" x2="330" y2="110" stroke="#fff" stroke-width="3"/>
-        <rect x="4" y="4" width="60" height="212" fill="#fff" opacity=".08"/>
-        <rect x="336" y="4" width="60" height="212" fill="#fff" opacity=".08"/>
-        <circle cx="262" cy="70" r="9" fill="#c8f031"/>
-        <path d="M256 66 q6 4 12 0" stroke="#fff" stroke-width="1.6" fill="none"/>
-        <g transform="translate(110 132) rotate(-25)"><ellipse cx="0" cy="0" rx="20" ry="24" fill="#0f172a"/><ellipse cx="0" cy="0" rx="15" ry="19" fill="#c8f031"/><rect x="-4" y="22" width="8" height="26" rx="3" fill="#0f172a"/></g>
-        <g transform="translate(300 150) rotate(20)"><ellipse cx="0" cy="0" rx="20" ry="24" fill="#0f172a"/><ellipse cx="0" cy="0" rx="15" ry="19" fill="#fff"/><rect x="-4" y="22" width="8" height="26" rx="3" fill="#0f172a"/></g>
-      </svg>
+      <span class="ball"></span>
+      <div class="court">
+        <!-- Ilustrasi lapangan padel (tampak atas) -->
+        <svg viewBox="0 0 400 520" xmlns="http://www.w3.org/2000/svg">
+          <defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f8a4c"/><stop offset="1" stop-color="#12241c"/></linearGradient></defs>
+          <rect width="400" height="520" fill="url(#hg)"/>
+          <rect x="30" y="30" width="340" height="460" rx="6" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="4"/>
+          <line x1="30" y1="260" x2="370" y2="260" stroke="#d4f53c" stroke-width="6"/>
+          <line x1="30" y1="128" x2="370" y2="128" stroke="#fff" stroke-opacity=".85" stroke-width="3"/>
+          <line x1="30" y1="392" x2="370" y2="392" stroke="#fff" stroke-opacity=".85" stroke-width="3"/>
+          <line x1="200" y1="128" x2="200" y2="392" stroke="#fff" stroke-opacity=".85" stroke-width="3"/>
+          <rect x="0" y="0" width="400" height="30" fill="#fff" opacity=".06"/>
+          <rect x="0" y="490" width="400" height="30" fill="#fff" opacity=".06"/>
+          <circle cx="282" cy="190" r="10" fill="#d4f53c"/>
+          <path d="M282 190 C 240 240, 170 300, 120 330" stroke="#d4f53c" stroke-opacity=".5" stroke-width="2" stroke-dasharray="4 7" fill="none"/>
+          <g transform="translate(118 350) rotate(-30)"><ellipse rx="24" ry="29" fill="#0d1110"/><ellipse rx="18" ry="23" fill="#d4f53c"/><g fill="#0d1110"><circle cx="-6" cy="-8" r="2"/><circle cx="6" cy="-8" r="2"/><circle cx="0" cy="0" r="2"/><circle cx="-6" cy="8" r="2"/><circle cx="6" cy="8" r="2"/></g><rect x="-5" y="27" width="10" height="34" rx="4" fill="#0d1110"/></g>
+          <g transform="translate(296 128) rotate(155)"><ellipse rx="24" ry="29" fill="#0d1110"/><ellipse rx="18" ry="23" fill="#fff"/><rect x="-5" y="27" width="10" height="34" rx="4" fill="#0d1110"/></g>
+        </svg>
+      </div>
+      <div class="badge"><small>Harga mulai</small><span id="badge-price">–</span> / jam</div>
     </div>
   </div>
+  <div class="container stats">
+    <div><b id="stat-branch">–</b><span>Cabang</span></div>
+    <div><b id="stat-court">–</b><span>Lapangan</span></div>
+    <div><b id="stat-coach">–</b><span>Pelatih pro</span></div>
+    <div><b id="stat-price">–</b><span>Mulai / jam</span></div>
+  </div>
 </section>
+
+<div class="marquee" aria-hidden="true"><div class="track">
+  <span>Booking lapangan</span><span>Jadwal real-time</span><span>Sewa raket</span><span>Pelatih pendamping</span><span>Restoran &amp; kafe</span><span>Indoor &amp; outdoor</span>
+  <span>Booking lapangan</span><span>Jadwal real-time</span><span>Sewa raket</span><span>Pelatih pendamping</span><span>Restoran &amp; kafe</span><span>Indoor &amp; outdoor</span>
+</div></div>
 
 <!-- TENTANG PADEL -->
 <section id="tentang">
   <div class="container about-grid">
     <div>
       <span class="eyebrow">Tentang Padel</span>
-      <h2>Apa itu padel?</h2>
+      <h2>Apa itu <span class="hl">padel</span>?</h2>
       <p>Padel adalah olahraga raket yang memadukan unsur <b>tenis</b> dan <b>squash</b>. Dimainkan <b>berpasangan (2 lawan 2)</b> di lapangan berukuran 20 × 10 meter yang dikelilingi dinding kaca dan pagar besi. Bola boleh memantul ke dinding — itulah yang membuat reli menjadi panjang dan seru.</p>
       <p>Raketnya padat tanpa senar, servis dilakukan dari bawah, dan sistem skornya sama seperti tenis (15–30–40–game). Mudah dipelajari dalam satu sesi, tapi tetap menantang untuk dikuasai — karena itulah padel cepat populer di Indonesia.</p>
-      <a href="/pelatih" class="btn btn-primary">Belajar bersama pelatih</a>
+      <a href="/pelatih" class="btn btn-primary btn-lg">Belajar bersama pelatih</a>
     </div>
     <div class="facts">
       <div class="fact"><b>2 vs 2</b><span>Selalu dimainkan ganda — seru dan sosial</span></div>
@@ -73,18 +83,18 @@
 <!-- LAYANAN -->
 <section class="alt-bg">
   <div class="container">
-    <div class="section-head center center">
-      <span class="eyebrow">Layanan Kami</span>
-      <h2>Semua kebutuhan padel dalam satu aplikasi</h2>
-      <p class="muted">Dari cari jadwal kosong sampai makan setelah main, SiPadel mengurus semuanya.</p>
+    <div class="section-head split">
+      <div><span class="eyebrow">Layanan Kami</span>
+      <h2>Semua kebutuhan padel<br>dalam satu aplikasi</h2></div>
+      <p class="muted" style="max-width:380px;margin:0">Dari cari jadwal kosong sampai makan setelah main, SiPadel mengurus semuanya.</p>
     </div>
     <div class="grid-3">
-      <a href="/cabang" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">📍</div><h3>Info Cabang & Fasilitas</h3><p>Lokasi, jam buka, lapangan indoor/outdoor, ruang ganti, parkir, musala dan fasilitas lainnya.</p></a>
-      <a href="/jadwal" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🗓️</div><h3>Jadwal Real-time</h3><p>Lihat slot kosong setiap lapangan per cabang per jam, langsung dari sistem booking.</p></a>
-      <a href="/booking" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">✅</div><h3>Booking Lapangan Online</h3><p>Pilih cabang, tanggal, jam dan lapangan. Dapat kode booking instan, tanpa double booking.</p></a>
-      <a href="/peralatan" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🏓</div><h3>Sewa Peralatan</h3><p>Raket standar & premium, bola, sepatu, handuk — stok dicek otomatis sesuai jam main.</p></a>
-      <a href="/pelatih" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🧑‍🏫</div><h3>Pelatih Pendamping</h3><p>Pelatih bersertifikat untuk pemula hingga persiapan turnamen, lengkap dengan jadwal kerja.</p></a>
-      <a href="/restoran" class="card hover feature" style="color:inherit;text-decoration:none"><div class="icon-badge">🍽️</div><h3>Restoran & Kafe</h3><p>Pesan menu sehat, kopi, dan makanan khas daerah — makan di tempat, bawa pulang, atau diantar ke lapangan.</p></a>
+      <a href="/cabang" class="card hover feature"><span class="no">01</span><div class="icon-badge">📍</div><h3>Info Cabang & Fasilitas</h3><p>Lokasi, jam buka, lapangan indoor/outdoor, ruang ganti, parkir, musala dan fasilitas lainnya.</p><span class="go">Selengkapnya →</span></a>
+      <a href="/jadwal" class="card hover feature"><span class="no">02</span><div class="icon-badge">🗓️</div><h3>Jadwal Real-time</h3><p>Lihat slot kosong setiap lapangan per cabang per jam, langsung dari sistem booking.</p><span class="go">Selengkapnya →</span></a>
+      <a href="/booking" class="card hover feature"><span class="no">03</span><div class="icon-badge">✅</div><h3>Booking Lapangan Online</h3><p>Pilih cabang, tanggal, jam dan lapangan. Dapat kode booking instan, tanpa double booking.</p><span class="go">Selengkapnya →</span></a>
+      <a href="/peralatan" class="card hover feature"><span class="no">04</span><div class="icon-badge">🏓</div><h3>Sewa Peralatan</h3><p>Raket standar & premium, bola, sepatu, handuk — stok dicek otomatis sesuai jam main.</p><span class="go">Selengkapnya →</span></a>
+      <a href="/pelatih" class="card hover feature"><span class="no">05</span><div class="icon-badge">🧑‍🏫</div><h3>Pelatih Pendamping</h3><p>Pelatih bersertifikat untuk pemula hingga persiapan turnamen, lengkap dengan jadwal kerja.</p><span class="go">Selengkapnya →</span></a>
+      <a href="/restoran" class="card hover feature"><span class="no">06</span><div class="icon-badge">🍽️</div><h3>Restoran & Kafe</h3><p>Pesan menu sehat, kopi, dan makanan khas daerah — makan di tempat, bawa pulang, atau diantar ke lapangan.</p><span class="go">Selengkapnya →</span></a>
     </div>
   </div>
 </section>
@@ -92,20 +102,21 @@
 <!-- CABANG -->
 <section>
   <div class="container">
-    <div class="section-head">
-      <span class="eyebrow">Cabang SiPadel</span>
-      <h2>Temukan lapangan terdekat</h2>
+    <div class="section-head split">
+      <div><span class="eyebrow">Cabang SiPadel</span>
+      <h2>Temukan lapangan terdekat</h2></div>
+      <a href="/cabang" class="btn btn-outline">Semua cabang →</a>
     </div>
     <div class="grid-3" id="branch-list"></div>
   </div>
 </section>
 
 <!-- CARA BOOKING -->
-<section class="alt-bg">
+<section class="dark-bg">
   <div class="container">
     <div class="section-head center">
       <span class="eyebrow">Cara Booking</span>
-      <h2>Booking dalam 4 langkah</h2>
+      <h2>Booking dalam <span style="color:var(--accent)">4 langkah</span></h2>
     </div>
     <div class="steps">
       <div class="card step"><h3>Pilih cabang & waktu</h3><p>Tentukan cabang, tanggal, jam mulai dan durasi bermain.</p></div>
@@ -160,6 +171,7 @@
     document.getElementById('stat-coach').textContent = coaches.length;
     const minPrice = Math.min(...branches.map((b) => b.min_price));
     document.getElementById('stat-price').textContent = Math.round(minPrice / 1000) + 'rb';
+    document.getElementById('badge-price').textContent = rupiah(minPrice);
     list.innerHTML = branches.map(SP.branchCard).join('');
     document.getElementById('faq-peak').textContent = `Harga peak berlaku Senin–Jumat mulai pukul ${hh(cfg.peak_start_hour)} serta sepanjang hari Sabtu & Minggu. Harga normal berlaku di luar jam tersebut.`;
     document.getElementById('faq-hold').textContent = `Booking yang belum dibayar otomatis kedaluwarsa setelah ${cfg.hold_minutes} menit agar slot bisa dipakai pemain lain.`;
