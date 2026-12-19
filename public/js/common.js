@@ -279,6 +279,13 @@
     const path = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/') || '/';
     const header = document.createElement('header');
     header.className = 'site-header' + (document.querySelector('.hero') ? ' over-hero' : '');
+    if (document.body.dataset.admin !== undefined) {
+      header.classList.add('bo-header');
+      header.innerHTML = `<div class="container bar"><a href="/" class="brand"><span class="logo">${LOGO}</span><span>Si<b>Padel</b></span></a>
+        <span class="bo-tag">Back office</span><a href="/" class="btn btn-outline btn-sm bo-site">Lihat situs</a></div>`;
+      document.body.prepend(header);
+      return;
+    }
     const hero = document.querySelector('.page-hero');
     if (hero && !hero.dataset.mark && MARK[path]) hero.dataset.mark = MARK[path];
     header.innerHTML = `

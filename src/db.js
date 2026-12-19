@@ -233,6 +233,113 @@ CREATE TABLE IF NOT EXISTS fnb_orders (
 CREATE INDEX IF NOT EXISTS idx_fnb_branch_day ON fnb_orders(branch_id, order_date, status);
 CREATE INDEX IF NOT EXISTS idx_fnb_booking ON fnb_orders(booking_id);
 
+-- ===================================================================== back office
+-- Pengguna back office & peran: owner, manager (manajer cabang), kasir, finance.
+-- branch_id NULL = semua cabang; selain itu akses dibatasi ke cabang tersebut.
+CREATE TABLE IF NOT EXISTS staff_users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner','manager','kasir','finance')),
+  branch_id INTEGER REFERENCES branches(id),
+  password_hash TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_login_at TEXT
+);
+
+-- Jejak aktivitas staf (perubahan status, refund, master data, blokir jadwal, jurnal).
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES staff_users(id),
+  username TEXT,
+  branch_id INTEGER,
+  action TEXT NOT NULL,
+  entity TEXT,
+  detail TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log(id DESC);
+
+-- Kalender operasional: hari libur (tarif peak seharian) atau cabang tutup. branch_id NULL = semua cabang.
+CREATE TABLE IF NOT EXISTS calendar_days (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  branch_id INTEGER REFERENCES branches(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('holiday','closed')),
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_date ON calendar_days(date);
+
+-- Blokir jadwal lapangan (maintenance, event, dll). court_id NULL = semua lapangan di cabang.
+CREATE TABLE IF NOT EXISTS court_blocks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+  court_id INTEGER REFERENCES courts(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  start_hour INTEGER NOT NULL,
+  end_hour INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'maintenance' CHECK (kind IN ('maintenance','event','private','other')),
+  reason TEXT,
+  created_by INTEGER REFERENCES staff_users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_blocks_day ON court_blocks(branch_id, date);
+
+-- Pengembalian dana ke pelanggan.
+CREATE TABLE IF NOT EXISTS refunds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ref_type TEXT NOT NULL CHECK (ref_type IN ('booking','order','fnb')),
+  ref_id INTEGER NOT NULL,
+  ref_code TEXT NOT NULL,
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  method TEXT NOT NULL,
+  note TEXT,
+  created_by INTEGER REFERENCES staff_users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_refunds_ref ON refunds(ref_type, ref_id);
+
+-- Akuntansi: bagan akun, jurnal (otomatis dari transaksi + manual), baris jurnal.
+CREATE TABLE IF NOT EXISTS accounts (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('asset','contra_asset','liability','equity','revenue','contra_revenue','cogs','expense')),
+  subtype TEXT,
+  is_cash INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS journal_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  date TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  source_id INTEGER,
+  ref TEXT,
+  memo TEXT,
+  created_by INTEGER REFERENCES staff_users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_source ON journal_entries(source_type, source_id) WHERE source_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_journal_date ON journal_entries(branch_id, date);
+
+CREATE TABLE IF NOT EXISTS journal_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+  account_code TEXT NOT NULL REFERENCES accounts(code),
+  debit INTEGER NOT NULL DEFAULT 0,
+  credit INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_journal_lines_entry ON journal_lines(entry_id);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+
 CREATE TABLE IF NOT EXISTS fnb_order_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id INTEGER NOT NULL REFERENCES fnb_orders(id) ON DELETE CASCADE,
@@ -263,6 +370,12 @@ function migrate(db) {
     if (!bcols.includes(col)) db.exec(`ALTER TABLE bookings ADD COLUMN ${col} ${def}`);
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_bookings_order ON bookings(order_id)');
+  const addCols = (table, defs) => {
+    const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    for (const [col, def] of Object.entries(defs)) if (!have.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  };
+  addCols('orders', { source: "TEXT NOT NULL DEFAULT 'online'", created_by: 'INTEGER' });
+  addCols('branches', { peak_start_hour: 'INTEGER NOT NULL DEFAULT 17', weekend_peak: 'INTEGER NOT NULL DEFAULT 1' });
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_ticket ON bookings(ticket_token)');
 }
 

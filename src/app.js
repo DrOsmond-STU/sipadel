@@ -1,11 +1,11 @@
 'use strict';
 const path = require('node:path');
-const crypto = require('node:crypto');
 const express = require('express');
 const config = require('./config');
 const { openDatabase } = require('./db');
 const { seed, seedDemoBookings, seedDemoFnb } = require('./seed');
 const { createServices, AppError } = require('./services');
+const { createBackOffice } = require('./backoffice');
 const { nowParts } = require('./time');
 
 function createApp({
@@ -113,58 +113,132 @@ function createApp({
   api.post('/fnb/orders/:code/cancel', wrap((req) => svc.fnbCancelOrder(req.params.code, req.body?.phone)));
 
   // ---------------------------------------------------------------- admin API
-  const sessions = new Map();
-  const loginAttempts = new Map();
+  // Back office: login per pengguna, hak akses per peran, data dibatasi per cabang.
+  const bo = createBackOffice(db, svc);
+  bo.ensureOwner();
+  if (config.SEED_DEMO_USERS) bo.seedDemoUsers();
+  if (demoBookings) { bo.accounting.seedDemoBooks(nowParts().date); bo.seedDemoCalendar(nowParts().date); }
 
-  api.post('/admin/login', (req, res, next) => {
-    try {
-      const ip = req.ip || 'unknown';
-      const att = loginAttempts.get(ip) || { n: 0, until: 0 };
-      if (att.until > Date.now()) throw new AppError(429, 'Terlalu banyak percobaan login. Coba lagi beberapa menit lagi.');
-      const given = Buffer.from(String(req.body?.password || ''));
-      const expected = Buffer.from(config.ADMIN_PASSWORD);
-      const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
-      if (!ok) {
-        att.n += 1;
-        if (att.n >= 5) { att.n = 0; att.until = Date.now() + 5 * 60 * 1000; }
-        loginAttempts.set(ip, att);
-        throw new AppError(401, 'Password salah');
-      }
-      loginAttempts.delete(ip);
-      const token = crypto.randomBytes(24).toString('hex');
-      sessions.set(token, Date.now() + config.ADMIN_SESSION_HOURS * 3600 * 1000);
-      res.json({ token });
-    } catch (err) { next(err); }
-  });
+  const tokenOf = (req) => (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  api.post('/admin/login', wrap((req) => {
+    const r = bo.login(req.body?.username || 'admin', req.body?.password, req.ip || 'unknown');
+    return { token: r.token, user: r.user, perms: r.user.perms };
+  }));
 
-  const requireAdmin = (req, res, next) => {
-    const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
-    const exp = sessions.get(token);
-    if (!exp || exp < Date.now()) {
-      sessions.delete(token);
-      return next(new AppError(401, 'Sesi admin tidak valid, silakan login kembali'));
+  /** Middleware: sesi valid + (opsional) izin tertentu. Pengguna disimpan di req.user. */
+  const auth = (...perms) => (req, res, next) => {
+    const user = bo.authenticate(tokenOf(req));
+    if (!user) return next(new AppError(401, 'Sesi admin tidak valid, silakan login kembali'));
+    if (perms.length && !perms.some((p) => bo.can(user, p))) {
+      return next(new AppError(403, `Peran ${user.role_label} tidak punya akses ke fitur ini`));
     }
+    req.user = user;
     return next();
   };
+  const own = (req, branchId) => {
+    if (branchId === undefined || branchId === null) throw new AppError(404, 'Data tidak ditemukan');
+    bo.assertBranch(req.user, branchId);
+  };
 
-  api.post('/admin/logout', requireAdmin, (req, res) => {
-    sessions.delete((req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
-    res.json({ ok: true });
+  api.post('/admin/logout', auth(), (req, res) => { bo.logout(tokenOf(req)); res.json({ ok: true }); });
+  api.get('/admin/me', auth(), wrap((req) => ({ user: req.user, perms: req.user.perms })));
+  api.post('/admin/me/password', auth(), wrap((req) => bo.changeOwnPassword(req.user, req.body?.old_password, req.body?.new_password)));
+  api.get('/admin/meta', auth(), wrap(() => bo.meta()));
+
+  // Dashboard & operasional (dibatasi cabang pengguna)
+  api.get('/admin/summary', auth('dashboard'), wrap((req) => bo.summary(req.user, req.query.date)));
+  api.get('/admin/bookings', auth('bookings.view'), wrap((req) => svc.adminListBookings({ ...req.query, branch: bo.scopeSlug(req.user, req.query.branch) })));
+  api.post('/admin/bookings/:id/status', auth('bookings.edit'), wrap((req) => {
+    own(req, bo.branchOfBooking(req.params.id));
+    const r = svc.adminSetStatus(req.params.id, req.body?.status, req.body?.payment_method);
+    bo.audit(req.user, 'booking.status', r.code || `#${req.params.id}`, req.body?.status, bo.branchOfBooking(req.params.id));
+    return r;
+  }));
+  api.get('/admin/bookings/:id/events', auth('bookings.view'), wrap((req) => {
+    own(req, bo.branchOfBooking(req.params.id));
+    return svc.adminBookingEvents(req.params.id);
+  }));
+  api.get('/admin/tickets/:code', auth('checkin'), wrap((req) => {
+    if (req.user.branch_id) own(req, bo.branchOfBookingCode(req.params.code));
+    return svc.adminTicket(req.params.code);
+  }));
+  api.post('/admin/tickets/:code/checkin', auth('checkin'), wrap((req) => {
+    if (req.user.branch_id) own(req, bo.branchOfBookingCode(req.params.code));
+    const r = svc.adminCheckIn(req.params.code);
+    bo.audit(req.user, 'checkin', String(req.params.code).toUpperCase(), null, bo.branchOfBookingCode(req.params.code));
+    return r;
+  }));
+  api.get('/admin/notifications', auth('wa'), wrap((req) => bo.notificationsFor(req.user, { limit: req.query.limit, ref: req.query.ref })));
+  api.get('/admin/fnb/orders', auth('fnb'), wrap((req) => svc.adminFnbOrders({ ...req.query, branch: bo.scopeSlug(req.user, req.query.branch) })));
+  api.post('/admin/fnb/orders/:id/status', auth('fnb'), wrap((req) => {
+    own(req, bo.branchOfFnb(req.params.id));
+    return svc.adminFnbSetStatus(req.params.id, req.body?.status, req.body?.payment_method);
+  }));
+  api.get('/admin/fnb/menu', auth('menu'), wrap((req) => svc.adminFnbMenu(bo.scopeSlug(req.user, req.query.branch) || req.query.branch)));
+  api.post('/admin/fnb/menu/:id', auth('menu'), wrap((req) => {
+    own(req, bo.branchOfMenuItem(req.params.id));
+    return svc.adminFnbSetAvailability(req.params.id, req.body?.is_available);
+  }));
+
+  // Kalender & walk-in
+  api.get('/admin/calendar/month', auth('calendar.view'), wrap((req) => bo.calendarMonth(req.user, req.query.branch, req.query.month)));
+  api.get('/admin/calendar/day', auth('calendar.view'), wrap((req) => bo.calendarDay(req.user, req.query.branch, req.query.date)));
+  api.get('/admin/calendar/days', auth('calendar.view'), wrap((req) => bo.listCalendarDays(req.user, req.query)));
+  api.post('/admin/calendar/days', auth('calendar.edit'), (req, res, next) => {
+    try { res.status(201).json(bo.addCalendarDay(req.user, req.body || {})); } catch (err) { next(err); }
   });
-  api.get('/admin/summary', requireAdmin, wrap((req) => svc.adminSummary(req.query.date)));
-  api.get('/admin/bookings', requireAdmin, wrap((req) => svc.adminListBookings(req.query)));
-  api.post('/admin/bookings/:id/status', requireAdmin,
-    wrap((req) => svc.adminSetStatus(req.params.id, req.body?.status, req.body?.payment_method)));
-  api.get('/admin/bookings/:id/events', requireAdmin, wrap((req) => svc.adminBookingEvents(req.params.id)));
-  api.get('/admin/tickets/:code', requireAdmin, wrap((req) => svc.adminTicket(req.params.code)));
-  api.post('/admin/tickets/:code/checkin', requireAdmin, wrap((req) => svc.adminCheckIn(req.params.code)));
-  api.get('/admin/notifications', requireAdmin, wrap((req) => svc.adminNotifications({ limit: req.query.limit, ref: req.query.ref })));
-  api.get('/admin/fnb/orders', requireAdmin, wrap((req) => svc.adminFnbOrders(req.query)));
-  api.post('/admin/fnb/orders/:id/status', requireAdmin,
-    wrap((req) => svc.adminFnbSetStatus(req.params.id, req.body?.status, req.body?.payment_method)));
-  api.get('/admin/fnb/menu', requireAdmin, wrap((req) => svc.adminFnbMenu(req.query.branch)));
-  api.post('/admin/fnb/menu/:id', requireAdmin,
-    wrap((req) => svc.adminFnbSetAvailability(req.params.id, req.body?.is_available)));
+  api.delete('/admin/calendar/days/:id', auth('calendar.edit'), wrap((req) => bo.deleteCalendarDay(req.user, req.params.id)));
+  api.post('/admin/walkin', auth('walkin'), (req, res, next) => {
+    try { res.status(201).json(bo.walkin(req.user, req.body || {})); } catch (err) { next(err); }
+  });
+
+  // Blokir jadwal / maintenance
+  api.get('/admin/blocks', auth('calendar.view', 'blocks'), wrap((req) => bo.listBlocks(req.user, req.query)));
+  api.post('/admin/blocks', auth('blocks'), (req, res, next) => {
+    try { res.status(201).json(bo.createBlock(req.user, req.body || {})); } catch (err) { next(err); }
+  });
+  api.delete('/admin/blocks/:id', auth('blocks'), wrap((req) => bo.deleteBlock(req.user, req.params.id)));
+
+  // Master lapangan & tarif
+  api.get('/admin/master', auth('master'), wrap((req) => bo.masterCourts(req.user, req.query.branch)));
+  api.post('/admin/master/branch/:slug', auth('master'), wrap((req) => bo.saveBranchTariff(req.user, req.params.slug, req.body || {})));
+  api.post('/admin/master/courts', auth('master'), (req, res, next) => {
+    try { res.status(201).json(bo.createCourt(req.user, req.body || {})); } catch (err) { next(err); }
+  });
+  api.post('/admin/master/courts/:id', auth('master'), wrap((req) => bo.updateCourt(req.user, req.params.id, req.body || {})));
+  api.post('/admin/master/coaches/:id', auth('master'), wrap((req) => bo.updateCoachRate(req.user, req.params.id, req.body || {})));
+  api.post('/admin/master/equipment/:id', auth('master'), wrap((req) => bo.updateEquipment(req.user, req.params.id, req.body || {})));
+
+  // Transaksi, status & refund
+  api.get('/admin/transactions', auth('transactions.view'), wrap((req) => bo.listTransactions(req.user, req.query)));
+  api.get('/admin/transactions/:type/:code', auth('transactions.view'), wrap((req) => bo.transactionDetail(req.user, req.params.type, req.params.code)));
+  api.post('/admin/transactions/:type/:code/pay', auth('bookings.edit'),
+    wrap((req) => bo.payTransaction(req.user, req.params.type, req.params.code, req.body?.method)));
+  api.post('/admin/transactions/:type/:code/cancel', auth('bookings.edit'),
+    wrap((req) => bo.cancelTransaction(req.user, req.params.type, req.params.code, req.body?.reason)));
+  api.post('/admin/refunds', auth('transactions.refund'), (req, res, next) => {
+    try { res.status(201).json(bo.createRefund(req.user, req.body || {})); } catch (err) { next(err); }
+  });
+
+  // Laporan pendapatan & okupansi
+  api.get('/admin/reports/revenue', auth('reports'), wrap((req) => bo.revenueReport(req.user, req.query)));
+
+  // Laporan keuangan (laba rugi, neraca, arus kas, neraca saldo, jurnal) per cabang & konsolidasi
+  for (const [path, kind] of [['pnl', 'pnl'], ['balance-sheet', 'balance'], ['cash-flow', 'cashflow'], ['trial-balance', 'trial'], ['journals', 'journals']]) {
+    api.get(`/admin/finance/${path}`, auth('finance.view'), wrap((req) => bo.financeReport(req.user, kind, req.query)));
+  }
+  api.post('/admin/finance/journals', auth('finance.journal'), (req, res, next) => {
+    try { res.status(201).json(bo.createJournal(req.user, req.body || {})); } catch (err) { next(err); }
+  });
+  api.delete('/admin/finance/journals/:id', auth('finance.journal'), wrap((req) => bo.deleteJournal(req.user, req.params.id)));
+
+  // Pengguna, peran & log aktivitas
+  api.get('/admin/users', auth('users'), wrap(() => bo.listUsers()));
+  api.post('/admin/users', auth('users'), (req, res, next) => {
+    try { res.status(201).json(bo.createUser(req.user, req.body || {})); } catch (err) { next(err); }
+  });
+  api.post('/admin/users/:id', auth('users'), wrap((req) => bo.updateUser(req.user, req.params.id, req.body || {})));
+  api.get('/admin/audit', auth('audit'), wrap((req) => bo.listAudit(req.user, req.query)));
 
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan' }));
@@ -185,6 +259,7 @@ function createApp({
 
   app.locals.db = db;
   app.locals.services = svc;
+  app.locals.backoffice = bo;
   return app;
 }
 

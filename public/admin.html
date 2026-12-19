@@ -4,395 +4,44 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Dashboard Admin — SiPadel</title>
+  <title>Back Office — SiPadel</title>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=4">
+  <link rel="stylesheet" href="/css/style.css?v=5">
 </head>
-<body data-no-footer>
-<main class="page-body">
-  <div class="container">
-    <!-- Login -->
-    <form id="login" class="card hidden" style="max-width:420px;margin:4rem auto">
-      <h2>Login Admin</h2>
-      <p class="muted small">Masuk untuk mengelola booking dan pesanan restoran semua cabang.</p>
-      <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
-      <div id="login-err"></div>
-      <button class="btn btn-primary btn-block">Masuk</button>
-    </form>
+<body data-no-footer data-admin>
+<main class="page-body bo-page">
+  <!-- Login -->
+  <form id="login" class="card hidden bo-login">
+    <h2>Masuk back office</h2>
+    <p class="muted small">Untuk owner, manajer cabang, kasir, dan finance. Menu yang tampil mengikuti peran akun Anda.</p>
+    <div class="field"><label for="un">Username</label><input id="un" autocomplete="username" required value="admin" autocapitalize="none"></div>
+    <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
+    <div id="login-err"></div>
+    <button class="btn btn-primary btn-block">Masuk</button>
+  </form>
 
-    <!-- Dashboard -->
-    <div id="dash" class="hidden">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1.25rem">
-        <div><span class="eyebrow">Dashboard Admin</span><h1 style="font-size:1.8rem;margin:0">Operasional SiPadel</h1></div>
-        <div style="display:flex;gap:.5rem;align-items:center">
-          <input type="date" id="day" style="width:auto">
-          <button class="btn btn-outline btn-sm" id="refresh">↻ Muat ulang</button>
-          <button class="btn btn-outline btn-sm" id="logout">Keluar</button>
-        </div>
+  <!-- Aplikasi -->
+  <div id="app" class="bo hidden">
+    <aside class="bo-side" id="side">
+      <div class="bo-user" id="me"></div>
+      <nav class="bo-nav" id="nav" aria-label="Menu back office"></nav>
+    </aside>
+    <section class="bo-main">
+      <div class="bo-top">
+        <div class="bo-title"><h1 id="view-title">Dashboard</h1><p class="small muted" id="view-sub"></p></div>
+        <div class="bo-ctl" id="ctl"></div>
       </div>
-
-      <div class="kpi" id="kpi"></div>
-      <h3>Per cabang</h3>
-      <div class="table-wrap" id="per-branch" style="margin-bottom:2rem"></div>
-
-      <div class="tabs" id="tabs">
-        <button class="active" data-tab="booking">📅 Booking Lapangan</button>
-        <button data-tab="fnb">🍽️ Pesanan Restoran <span class="tag amber" id="fnb-badge" style="margin-left:.25rem"></span></button>
-        <button data-tab="menu">📋 Stok Menu</button>
-        <button data-tab="checkin">🎫 Check-in</button>
-        <button data-tab="wa">💬 WhatsApp</button>
-      </div>
-
-      <!-- Tab: Check-in -->
-      <div id="tab-checkin" class="hidden">
-        <form class="toolbar" id="ci-form">
-          <div class="field" style="flex:1"><label for="ci-code">Kode booking (SP…) — ketik atau tempel hasil pindai QR</label><input id="ci-code" placeholder="SP…" autocomplete="off" style="text-transform:uppercase"></div>
-          <button class="btn btn-primary" type="submit">Cari tiket</button>
-        </form>
-        <p class="small muted" style="margin-top:-.5rem">QR di e-tiket berisi tautan tiket. Memindai QR dengan kamera HP yang sudah login admin langsung membuka tiket beserta tombol check-in.</p>
-        <div id="ci-result"></div>
-      </div>
-
-      <!-- Tab: WhatsApp -->
-      <div id="tab-wa" class="hidden">
-        <div class="toolbar">
-          <div class="field" style="flex:1"><label for="wa-ref">Filter kode (OR/SP/FB)</label><input id="wa-ref" placeholder="Kosongkan untuk semua" style="text-transform:uppercase"></div>
-        </div>
-        <p class="small muted" id="wa-info" style="margin-top:-.5rem"></p>
-        <div class="table-wrap" id="wa-list"></div>
-      </div>
-
-      <!-- Tab: F&B -->
-      <div id="tab-fnb" class="hidden">
-        <div class="toolbar">
-          <div class="field"><label>Cabang</label><select id="o-branch"><option value="">Semua</option></select></div>
-          <div class="field"><label>Tampilan</label><select id="o-view"><option value="board">Papan dapur (aktif)</option><option value="list">Semua pesanan (daftar)</option><option value="unpaid">Belum dibayar</option></select></div>
-          <div class="field" style="flex:1"><label>Cari</label><input id="o-q" placeholder="Kode pesanan / booking / nama / no. HP"></div>
-        </div>
-        <p class="small muted" style="margin-top:-.5rem">Tanggal mengikuti pilihan di atas. Papan dapur diperbarui otomatis tiap 30 detik.</p>
-        <div id="fnb-top" class="small muted" style="margin-bottom:.75rem"></div>
-        <div id="orders"></div>
-      </div>
-
-      <!-- Tab: Menu -->
-      <div id="tab-menu" class="hidden">
-        <div class="toolbar"><div class="field"><label>Cabang</label><select id="m-branch"></select></div></div>
-        <div id="menu-admin"></div>
-      </div>
-
-      <div id="tab-booking">
-      <h3>Daftar booking</h3>
-      <div class="toolbar">
-        <div class="field"><label>Cabang</label><select id="f-branch"><option value="">Semua</option></select></div>
-        <div class="field"><label>Status</label>
-          <select id="f-status"><option value="">Semua</option><option value="pending">Menunggu pembayaran</option><option value="paid">Lunas</option><option value="completed">Selesai</option><option value="cancelled">Dibatalkan</option><option value="expired">Kedaluwarsa</option></select></div>
-        <div class="field"><label>Tanggal main</label><select id="f-date"><option value="day">Sesuai tanggal di atas</option><option value="">Semua tanggal</option></select></div>
-        <div class="field" style="flex:1"><label>Cari</label><input id="f-q" placeholder="Kode booking / pesanan / nama / no. HP"></div>
-      </div>
-      <div class="table-wrap" id="bookings"></div>
-      </div>
-    </div>
+      <div id="view"></div>
+    </section>
   </div>
 </main>
-<script src="/js/common.js?v=4"></script>
-<script>
-(async function () {
-  const { api, esc, rupiah, hh, fmtDate, fmtDateTime, statusTag } = SP;
-  const $ = (id) => document.getElementById(id);
-  const cfg = await SP.getConfig();
-  let token = localStorage.getItem('sipadel_admin');
-  $('day').value = cfg.today;
 
-  const authed = (path, body) => api(path, { token, body }).catch((err) => {
-    if (err.status === 401) { localStorage.removeItem('sipadel_admin'); token = null; show(); }
-    throw err;
-  });
+<dialog id="dlg" class="bo-dialog">
+  <form method="dialog" class="bo-dialog-head"><h3 id="dlg-title"></h3><button class="btn btn-outline btn-sm" aria-label="Tutup">✕</button></form>
+  <div id="dlg-body"></div>
+</dialog>
 
-  function show() {
-    $('login').classList.toggle('hidden', !!token);
-    $('dash').classList.toggle('hidden', !token);
-    if (token) loadAll();
-  }
-
-  $('login').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const r = await api('/admin/login', { body: { password: $('pw').value } });
-      token = r.token; localStorage.setItem('sipadel_admin', token); $('pw').value = ''; $('login-err').innerHTML = '';
-      show();
-    } catch (err) { $('login-err').innerHTML = SP.errorHtml(err); }
-  });
-  $('logout').addEventListener('click', async () => {
-    try { await authed('/admin/logout', {}); } catch { /* abaikan */ }
-    localStorage.removeItem('sipadel_admin'); token = null; show();
-  });
-
-  async function loadSummary() {
-    const s = await authed('/admin/summary?date=' + $('day').value);
-    $('kpi').innerHTML = `
-      <div class="card"><span>Booking aktif — ${fmtDate(s.date, false)}</span><b>${s.totals.bookings}</b></div>
-      <div class="card"><span>Pendapatan terbayar (hari itu)</span><b>${rupiah(s.totals.revenue)}</b></div>
-      <div class="card"><span>Menunggu pembayaran</span><b style="color:var(--warn)">${s.totals.pending}</b></div>
-      <div class="card"><span>Pendapatan bulan ${s.date.slice(0, 7)}</span><b>${rupiah(s.totals.month_revenue)}</b></div>
-      <div class="card"><span>Pesanan restoran (hari itu)</span><b>${s.fnb.orders}</b></div>
-      <div class="card"><span>Pesanan di dapur</span><b style="color:var(--primary)">${s.fnb.active}</b></div>
-      <div class="card"><span>Penjualan F&B terbayar</span><b>${rupiah(s.fnb.revenue)}</b></div>
-      <div class="card"><span>F&B belum dibayar</span><b style="color:var(--warn)">${rupiah(s.fnb.unpaid)}</b></div>`;
-    $('fnb-badge').textContent = s.fnb.active || '';
-    $('fnb-top').innerHTML = s.fnb.top_items.length ? '🔥 Terlaris hari itu: ' + s.fnb.top_items.map((t) => `${esc(t.name)} (${t.qty})`).join(', ') : '';
-    $('per-branch').innerHTML = `<table class="data"><thead><tr><th>Cabang</th><th class="num">Booking</th><th class="num">Menunggu bayar</th><th class="num">Jam lapangan terisi</th><th class="num">Okupansi</th><th class="num">Pendapatan lapangan</th><th class="num">Pesanan F&B</th><th class="num">Penjualan F&B</th><th></th></tr></thead><tbody>
-      ${s.branches.map((b) => `<tr><td><b>${esc(b.name)}</b></td><td class="num">${b.bookings}</td><td class="num">${b.pending}</td><td class="num">${b.court_hours} jam</td>
-        <td class="num"><div style="display:flex;align-items:center;gap:.5rem;justify-content:flex-end"><div style="width:80px;height:8px;background:var(--line);border-radius:4px;overflow:hidden"><div style="width:${b.occupancy}%;height:100%;background:var(--primary)"></div></div>${b.occupancy}%</div></td>
-        <td class="num">${rupiah(b.revenue)}</td><td class="num">${b.fnb_orders}${b.fnb_active ? ` <span class="tag amber">${b.fnb_active} aktif</span>` : ''}</td><td class="num">${rupiah(b.fnb_revenue)}</td><td><a class="btn btn-outline btn-sm" target="_blank" href="/jadwal?c=${esc(b.slug)}&date=${s.date}">Jadwal</a></td></tr>`).join('')}
-      </tbody></table>`;
-    const sel = $('f-branch');
-    if (sel.options.length === 1) {
-      s.branches.forEach((b) => {
-        sel.add(new Option(b.name, b.slug));
-        $('o-branch').add(new Option(b.name, b.slug));
-        $('m-branch').add(new Option(b.name, b.slug));
-      });
-    }
-  }
-
-  // ------------------------------------------------------------ F&B
-  let tab = 'booking';
-  const NEXT = {
-    received: [['preparing', 'Mulai siapkan', 'btn-primary']],
-    preparing: [['ready', 'Siap disajikan', 'btn-primary']],
-    ready: [['served', 'Sudah disajikan', 'btn-primary']],
-  };
-  const whereLabel = (o) => o.service_type === 'court' ? `🎾 ${esc(o.court_name || 'Lapangan')}${o.booking_code ? ` <span class="muted">(${esc(o.booking_code)})</span>` : ''}`
-    : o.service_type === 'dine_in' ? `🍽️ Dine-in${o.table_no ? ' · meja ' + esc(o.table_no) : ''}` : '🛍️ Bawa pulang';
-  const whenLabel = (o) => o.serve_hour != null ? `antar ${hh(o.serve_hour)}` : `pesan ${SP.parseUtc(o.created_at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })}`;
-  function orderActions(o) {
-    return `${(NEXT[o.status] || []).map(([st, l, c]) => `<button class="btn ${c} btn-sm" data-oid="${o.id}" data-os="${st}">${l}</button>`).join('')}
-      ${o.payment_status === 'unpaid' && o.status !== 'cancelled' ? `<button class="btn btn-outline btn-sm" data-oid="${o.id}" data-os="paid">Tandai lunas</button>` : ''}
-      ${['received', 'preparing'].includes(o.status) ? `<button class="btn btn-danger btn-sm" data-oid="${o.id}" data-os="cancelled">Batal</button>` : ''}`;
-  }
-  function ticket(o) {
-    return `<div class="ticket">
-      <div class="top"><b>${esc(o.code)}</b><span class="small muted">${whenLabel(o)}</span></div>
-      <div class="small">${whereLabel(o)} · ${esc(o.branch_name)}</div>
-      <ul>${(o.items_summary || '').split(', ').map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-      ${o.notes ? `<div class="small">📝 ${esc(o.notes)}</div>` : ''}
-      <div class="small muted">${esc(o.customer_name)} · ${rupiah(o.total)} ${SP.payTag(o.payment_status)}</div>
-      <div class="acts">${orderActions(o)}</div></div>`;
-  }
-
-  async function loadOrders() {
-    const el = $('orders');
-    const view = $('o-view').value;
-    const p = new URLSearchParams({ date: $('day').value });
-    if ($('o-branch').value) p.set('branch', $('o-branch').value);
-    if ($('o-q').value.trim()) p.set('q', $('o-q').value.trim());
-    if (view === 'board') p.set('status', 'active');
-    if (view === 'unpaid') p.set('status', 'unpaid');
-    if (!el.innerHTML) el.innerHTML = SP.loadingHtml();
-    try {
-      const rows = await authed('/admin/fnb/orders?' + p);
-      if (view === 'board') {
-        const cols = [['received', '🧾 Pesanan masuk'], ['preparing', '👨‍🍳 Sedang disiapkan'], ['ready', '🛎️ Siap disajikan']];
-        el.innerHTML = `<div class="board">${cols.map(([st, label]) => {
-          const list = rows.filter((o) => o.status === st);
-          return `<div class="col"><h4>${label} <span class="tag">${list.length}</span></h4>
-            ${list.map(ticket).join('') || '<div class="small muted" style="padding:.25rem">Kosong</div>'}</div>`;
-        }).join('')}</div>`;
-        return;
-      }
-      if (!rows.length) { el.innerHTML = '<div class="empty">Belum ada pesanan untuk filter ini.</div>'; return; }
-      el.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Kode</th><th>Penyajian</th><th>Pesanan</th><th>Pemesan</th><th class="num">Total</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
-        ${rows.map((o) => `<tr>
-          <td><b>${esc(o.code)}</b><div class="small muted">${fmtDateTime(o.created_at)}</div></td>
-          <td class="small">${whereLabel(o)}<div class="muted">${esc(o.branch_name)} · ${whenLabel(o)}</div></td>
-          <td class="small">${esc(o.items_summary || '')}${o.notes ? `<div>📝 ${esc(o.notes)}</div>` : ''}</td>
-          <td>${esc(o.customer_name)}<div class="small muted">${esc(o.customer_phone)}</div></td>
-          <td class="num">${rupiah(o.total)}${o.payment_method ? `<div class="small muted">${esc(SP.PAYMENT_LABEL[o.payment_method] || o.payment_method)}</div>` : ''}</td>
-          <td>${SP.fnbStatusTag(o.status)}<div style="margin-top:.25rem">${SP.payTag(o.payment_status)}</div></td>
-          <td style="white-space:nowrap">${orderActions(o)}</td></tr>`).join('')}
-        </tbody></table></div>`;
-    } catch (err) { el.innerHTML = SP.errorHtml(err); }
-  }
-
-  async function loadMenuAdmin() {
-    const el = $('menu-admin');
-    if (!$('m-branch').value) { el.innerHTML = ''; return; }
-    el.innerHTML = SP.loadingHtml();
-    try {
-      const m = await authed('/admin/fnb/menu?branch=' + encodeURIComponent($('m-branch').value));
-      el.innerHTML = `<p class="small muted">${esc(m.restaurant.name)} · buka ${hh(m.restaurant.open_hour)}–${hh(m.restaurant.close_hour)}. Matikan sakelar bila menu habis — pelanggan tidak bisa memesannya sampai dinyalakan lagi.</p>
-        <div class="table-wrap"><table class="data"><thead><tr><th>Menu</th><th>Kategori</th><th class="num">Harga</th><th>Tersedia</th></tr></thead><tbody>
-        ${m.items.map((i) => `<tr><td>${SP.dishIcon(i)} <b>${esc(i.name)}</b> ${i.is_recommended ? '<span class="tag amber">⭐</span>' : ''}</td><td>${esc(i.category)}</td><td class="num">${rupiah(i.price)}</td>
-          <td><label class="switch"><input type="checkbox" data-mid="${i.id}" ${i.is_available ? 'checked' : ''}><span></span></label>
-          <span class="small ${i.is_available ? '' : 'muted'}" style="margin-left:.4rem">${i.is_available ? 'Tersedia' : 'Habis'}</span></td></tr>`).join('')}
-        </tbody></table></div>`;
-    } catch (err) { el.innerHTML = SP.errorHtml(err); }
-  }
-
-  function setTab(t) {
-    tab = t;
-    $('tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
-    ['booking', 'fnb', 'menu', 'checkin', 'wa'].forEach((x) => $('tab-' + x).classList.toggle('hidden', x !== t));
-    if (t === 'fnb') loadOrders();
-    if (t === 'menu') loadMenuAdmin();
-    if (t === 'wa') loadWa();
-    if (t === 'checkin') $('ci-code').focus();
-  }
-  $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
-  $('orders').addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-os]'); if (!btn) return;
-    const st = btn.dataset.os;
-    if (st === 'cancelled' && !confirm('Batalkan pesanan ini?')) return;
-    if (st === 'paid' && !confirm('Tandai pesanan ini LUNAS (dibayar di kasir)?')) return;
-    btn.disabled = true;
-    try {
-      await authed(`/admin/fnb/orders/${btn.dataset.oid}/status`, { status: st });
-      SP.toast(st === 'paid' ? 'Pembayaran dicatat' : `Status: ${SP.FNB_STATUS[st][0]}`);
-      loadOrders(); loadSummary().catch(() => {});
-    } catch (err) { SP.toast(err.message); btn.disabled = false; }
-  });
-  $('menu-admin').addEventListener('change', async (e) => {
-    const cb = e.target.closest('input[data-mid]'); if (!cb) return;
-    cb.disabled = true;
-    try {
-      const m = await authed(`/admin/fnb/menu/${cb.dataset.mid}`, { is_available: cb.checked });
-      SP.toast(`${m.name}: ${m.is_available ? 'tersedia' : 'habis'}`);
-      loadMenuAdmin();
-    } catch (err) { SP.toast(err.message); cb.checked = !cb.checked; cb.disabled = false; }
-  });
-  let oTimer;
-  $('o-q').addEventListener('input', () => { clearTimeout(oTimer); oTimer = setTimeout(loadOrders, 300); });
-  ['o-branch', 'o-view'].forEach((id) => $(id).addEventListener('change', () => { $('orders').innerHTML = ''; loadOrders(); }));
-  $('m-branch').addEventListener('change', loadMenuAdmin);
-  setInterval(() => {
-    if (token && tab === 'fnb' && $('o-view').value === 'board' && !document.hidden) { loadOrders(); loadSummary().catch(() => {}); }
-  }, 30000);
-
-  async function loadBookings() {
-    const el = $('bookings');
-    el.innerHTML = SP.loadingHtml();
-    const p = new URLSearchParams();
-    if ($('f-branch').value) p.set('branch', $('f-branch').value);
-    if ($('f-status').value) p.set('status', $('f-status').value);
-    if ($('f-date').value === 'day') p.set('date', $('day').value);
-    if ($('f-q').value.trim()) p.set('q', $('f-q').value.trim());
-    try {
-      const rows = await authed('/admin/bookings?' + p);
-      if (!rows.length) { el.innerHTML = '<div class="empty">Belum ada booking untuk filter ini.</div>'; return; }
-      el.innerHTML = `<table class="data"><thead><tr><th>Kode</th><th>Jadwal</th><th>Cabang / Lapangan</th><th>Pelatih & Alat</th><th>Pemesan</th><th class="num">Total</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
-        ${rows.map((b) => `<tr>
-          <td><b>${esc(b.code)}</b>${b.order_code ? `<div class="small">${esc(b.order_code)}</div>` : ''}<div class="small muted">${fmtDateTime(b.created_at)}</div></td>
-          <td>${fmtDate(b.date, false)}<div class="small muted">${hh(b.start_hour)}–${hh(b.end_hour)}</div>${b.reschedule_count ? `<span class="tag">↻ reschedule ${b.reschedule_count}×</span>` : ''}</td>
-          <td>${esc(b.branch_name)}<div class="small muted">${b.court_name ? esc(b.court_name) : 'Tanpa lapangan' + (b.related_code ? ' · ref ' + esc(b.related_code) : '')}</div></td>
-          <td class="small">${b.coach_name ? '🧑‍🏫 ' + esc(b.coach_name) + '<br>' : ''}${b.equipment_summary ? '🏓 ' + esc(b.equipment_summary) : ''}${!b.coach_name && !b.equipment_summary ? '<span class="muted">—</span>' : ''}</td>
-          <td>${esc(b.customer_name)}<div class="small muted">${esc(b.customer_phone)} · ${b.players} org</div>${b.notes ? `<div class="small">📝 ${esc(b.notes)}</div>` : ''}</td>
-          <td class="num">${rupiah(b.total_amount)}${b.payment_method ? `<div class="small muted">${esc(SP.PAYMENT_LABEL[b.payment_method] || b.payment_method)}</div>` : ''}</td>
-          <td>${statusTag(b.status)}${b.checked_in_at ? `<div class="small" style="margin-top:.25rem">✓ check-in ${fmtDateTime(b.checked_in_at)}</div>` : ''}${b.order_note ? `<div class="small muted" style="margin-top:.25rem">${esc(b.order_note)}</div>` : ''}</td>
-          <td style="white-space:nowrap">
-            ${b.status === 'pending' ? `<button class="btn btn-primary btn-sm" data-id="${b.id}" data-s="paid">Tandai lunas</button>` : ''}
-            ${b.status === 'paid' && !b.checked_in_at && b.date === cfg.today ? `<button class="btn btn-primary btn-sm" data-ci="${esc(b.code)}">Check-in</button>` : ''}
-            ${b.status === 'paid' ? `<button class="btn btn-outline btn-sm" data-id="${b.id}" data-s="completed">Selesai</button>` : ''}
-            ${['pending', 'paid'].includes(b.status) ? `<button class="btn btn-danger btn-sm" data-id="${b.id}" data-s="cancelled">Batal</button>` : ''}
-          </td></tr>`).join('')}
-        </tbody></table>`;
-    } catch (err) { el.innerHTML = SP.errorHtml(err); }
-  }
-
-  async function loadAll() {
-    try { await loadSummary(); } catch (err) { $('kpi').innerHTML = SP.errorHtml(err); }
-    loadBookings();
-    if (tab === 'fnb') loadOrders();
-    if (tab === 'menu') loadMenuAdmin();
-  }
-
-  // ------------------------------------------------------------ check-in e-tiket
-  const TSTATE = { valid: ['Berlaku', 'green'], checked_in: ['Sudah check-in', 'blue'], used: ['Sudah dipakai', 'gray'], unpaid: ['Belum dibayar', 'amber'], invalid: ['Tidak berlaku', 'red'] };
-  async function findTicket(code) {
-    const el = $('ci-result');
-    el.innerHTML = SP.loadingHtml();
-    try {
-      const t = await authed('/admin/tickets/' + encodeURIComponent(code));
-      const [label, tone] = TSTATE[t.state] || TSTATE.invalid;
-      const today = t.date === cfg.today;
-      el.innerHTML = `<div class="card" style="max-width:640px">
-        <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:center"><h3 style="margin:0">${esc(t.code)}</h3><span class="tag ${tone}">${label}</span></div>
-        <dl class="kv" style="margin-top:1rem">
-          <dt>Pemesan</dt><dd>${esc(t.customer_name)} · ${esc(t.customer_phone_masked)} · ${t.players} org</dd>
-          <dt>Jadwal</dt><dd>${fmtDate(t.date)} · ${hh(t.start_hour)}–${hh(t.end_hour)}${today ? '' : ' <span class="tag amber">bukan hari ini</span>'}</dd>
-          <dt>Tempat</dt><dd>${esc(t.court_name || 'Tanpa lapangan')} · ${esc(t.branch_name)}</dd>
-          ${t.coach_name ? `<dt>Pelatih</dt><dd>${esc(t.coach_name)}</dd>` : ''}
-          ${t.equipment.length ? `<dt>Alat</dt><dd>${t.equipment.map((e) => `${esc(e.name)} ×${e.qty}`).join(', ')}</dd>` : ''}
-          ${t.checked_in_at ? `<dt>Check-in</dt><dd>${fmtDateTime(t.checked_in_at)}</dd>` : ''}
-        </dl>
-        ${t.state === 'valid' ? `<button class="btn btn-primary" data-ci="${esc(t.code)}" ${today ? '' : 'disabled'}>✓ Check-in</button>` : ''}
-      </div>`;
-    } catch (err) { el.innerHTML = SP.errorHtml(err); }
-  }
-  async function doCheckIn(code, btn) {
-    btn.disabled = true;
-    try {
-      await authed(`/admin/tickets/${encodeURIComponent(code)}/checkin`, {});
-      SP.toast(`${code} check-in ✓`);
-      if (tab === 'checkin') findTicket(code); else loadBookings();
-    } catch (err) { SP.toast(err.message); btn.disabled = false; }
-  }
-  $('ci-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    let v = $('ci-code').value.trim();
-    const m = v.match(/code=([A-Z0-9]+)/i); if (m) v = m[1];
-    if (v) findTicket(v.toUpperCase());
-  });
-  $('ci-result').addEventListener('click', (e) => { const b = e.target.closest('[data-ci]'); if (b) doCheckIn(b.dataset.ci, b); });
-
-  // ------------------------------------------------------------ log WhatsApp
-  const WA_STATUS = { logged: ['Tercatat (mode demo)', 'gray'], sent: ['Terkirim', 'green'], queued: ['Antre', 'amber'], failed: ['Gagal', 'red'] };
-  const waNumber = (p) => String(p || '').replace(/\D/g, '').replace(/^0/, '62');
-  async function loadWa() {
-    const el = $('wa-list');
-    $('wa-info').textContent = cfg.wa_provider === 'log'
-      ? 'Mode demo: pesan WhatsApp dicatat di sini, belum dikirim otomatis. Isi FONNTE_TOKEN dan WA_PROVIDER=fonnte di server untuk kirim otomatis. Sementara itu, tombol "Kirim manual" membuka WhatsApp dengan isi pesan siap kirim.'
-      : 'Pesan dikirim otomatis lewat gateway WhatsApp. Pesan gagal dicoba ulang maksimal 3×.';
-    el.innerHTML = SP.loadingHtml();
-    try {
-      const p = new URLSearchParams({ limit: 150 });
-      if ($('wa-ref').value.trim()) p.set('ref', $('wa-ref').value.trim().toUpperCase());
-      const rows = await authed('/admin/notifications?' + p);
-      if (!rows.length) { el.innerHTML = '<div class="empty">Belum ada notifikasi.</div>'; return; }
-      el.innerHTML = `<table class="data"><thead><tr><th>Waktu</th><th>Kejadian</th><th>Tujuan</th><th>Isi pesan</th><th>Status</th><th></th></tr></thead><tbody>
-        ${rows.map((n) => { const [l, tone] = WA_STATUS[n.status] || [n.status, 'gray']; return `<tr>
-          <td class="small">${fmtDateTime(n.created_at)}</td>
-          <td class="small"><b>${esc(n.event)}</b><div class="muted">${esc(n.ref_code || '')}</div></td>
-          <td class="small">${esc(n.to_phone)}</td>
-          <td class="small"><div class="wa-body">${esc(n.body)}</div></td>
-          <td><span class="tag ${tone}">${l}</span>${n.error ? `<div class="small muted">${esc(n.error)}</div>` : ''}</td>
-          <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/${waNumber(n.to_phone)}?text=${encodeURIComponent(n.body)}">Kirim manual</a></td></tr>`; }).join('')}
-        </tbody></table>`;
-    } catch (err) { el.innerHTML = SP.errorHtml(err); }
-  }
-  let waTimer;
-  $('wa-ref').addEventListener('input', () => { clearTimeout(waTimer); waTimer = setTimeout(loadWa, 300); });
-
-  $('bookings').addEventListener('click', async (e) => {
-    const ci = e.target.closest('button[data-ci]');
-    if (ci) { doCheckIn(ci.dataset.ci, ci); return; }
-    const btn = e.target.closest('button[data-s]'); if (!btn) return;
-    const labels = { paid: 'menandai LUNAS (bayar di kasir) — seluruh pesanan yang memuat booking ini ikut lunas', completed: 'menandai SELESAI', cancelled: 'MEMBATALKAN' };
-    if (!confirm(`Yakin ${labels[btn.dataset.s]} booking ini?`)) return;
-    btn.disabled = true;
-    try {
-      await authed(`/admin/bookings/${btn.dataset.id}/status`, { status: btn.dataset.s });
-      SP.toast('Status booking diperbarui');
-      loadAll();
-    } catch (err) { SP.toast(err.message); btn.disabled = false; }
-  });
-  let qTimer;
-  $('f-q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(loadBookings, 300); });
-  ['f-branch', 'f-status', 'f-date'].forEach((id) => $(id).addEventListener('change', loadBookings));
-  $('day').addEventListener('change', loadAll);
-  $('refresh').addEventListener('click', loadAll);
-  show();
-  if (token && SP.qs('ci')) { setTab('checkin'); $('ci-code').value = SP.qs('ci'); findTicket(SP.qs('ci').toUpperCase()); }
-})();
-</script>
+<script src="/js/common.js?v=5"></script>
+<script src="/js/admin-bo.js?v=5"></script>
 </body>
 </html>

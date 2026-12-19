@@ -10,6 +10,8 @@ const { createNotifier } = require('./notify');
 const { qrSvg } = require('./qr');
 const { TIMEZONE } = require('./time');
 
+const BLOCK_LABEL = { maintenance: 'maintenance', event: 'event', private: 'disewa privat', other: 'diblokir' };
+
 /** Status yang "memakan" slot lapangan / pelatih / stok peralatan. */
 const BLOCKING_STATUSES = "('pending','paid','completed')";
 
@@ -37,6 +39,11 @@ function createServices(db, { fetchImpl } = {}) {
       WHERE status = 'pending' AND (created_at <= datetime('now', ?)
         OR order_id IN (SELECT id FROM orders WHERE status IN ('expired','cancelled')))`),
     // Pesanan F&B "antar ke lapangan" yang belum diproses ikut batal bila booking-nya batal/hangus.
+    dayFlags: db.prepare(`SELECT kind, note FROM calendar_days WHERE date = ? AND (branch_id IS NULL OR branch_id = ?)
+      ORDER BY kind = 'closed' DESC`),
+    courtBlock: db.prepare(`SELECT kind, reason, start_hour, end_hour FROM court_blocks
+      WHERE (court_id = ? OR (court_id IS NULL AND branch_id = ?)) AND date = ? AND start_hour < ? AND end_hour > ? LIMIT 1`),
+    blocksOnDate: db.prepare('SELECT * FROM court_blocks WHERE branch_id = ? AND date = ?'),
     cancelOrphanFnb: db.prepare(`UPDATE fnb_orders SET status = 'cancelled', cancelled_at = datetime('now'),
       updated_at = datetime('now')
       WHERE status = 'received' AND booking_id IN (SELECT id FROM bookings WHERE status IN ('cancelled','expired'))`),
@@ -64,15 +71,34 @@ function createServices(db, { fetchImpl } = {}) {
     return b;
   }
 
-  function isPeak(date, hour) {
+  /** Status hari di kalender operasional cabang: { closed, holiday, note }. */
+  function dayStatus(branchId, date) {
+    const rows = q.dayFlags.all(date, branchId);
+    const closed = rows.find((r) => r.kind === 'closed');
+    const holiday = rows.find((r) => r.kind === 'holiday');
+    return { closed: !!closed, holiday: !!holiday, note: (closed || holiday || {}).note || null };
+  }
+
+  /** Jam peak: mulai jam peak cabang, akhir pekan (bila diaktifkan), dan seharian di hari libur. */
+  function isPeak(date, hour, branch) {
+    const b = branch && typeof branch === 'object' ? branch : (branch ? q.branchById.get(Number(branch)) : null);
+    const peakStart = b && b.peak_start_hour != null ? b.peak_start_hour : config.PEAK_START_HOUR;
+    const weekend = b ? b.weekend_peak !== 0 : true;
     const dow = dayOfWeek(date);
-    return dow === 0 || dow === 6 || hour >= config.PEAK_START_HOUR;
+    if (weekend && (dow === 0 || dow === 6)) return true;
+    if (hour >= peakStart) return true;
+    return b ? dayStatus(b.id, date).holiday : false;
   }
 
   function courtPrice(court, date, start, end) {
+    const branch = q.branchById.get(court.branch_id);
     let total = 0;
-    for (let h = start; h < end; h++) total += isPeak(date, h) ? court.peak_price_per_hour : court.price_per_hour;
+    for (let h = start; h < end; h++) total += isPeak(date, h, branch) ? court.peak_price_per_hour : court.price_per_hour;
     return total;
+  }
+
+  function courtBlocked(court, date, start, end) {
+    return q.courtBlock.get(court.id, court.branch_id, date, end, start) || null;
   }
 
   function coachWorks(coach, date, start, end) {
@@ -101,7 +127,7 @@ function createServices(db, { fetchImpl } = {}) {
   }
 
   // --------------------------------------------------------- validation
-  function validateSlot(branch, date, start, end) {
+  function validateSlot(branch, date, start, end, opts = {}) {
     const errors = [];
     if (!isValidDate(date)) {
       errors.push('Tanggal tidak valid (format YYYY-MM-DD)');
@@ -120,7 +146,10 @@ function createServices(db, { fetchImpl } = {}) {
       if (start < branch.open_hour || end > branch.close_hour) {
         errors.push(`Jam operasional ${branch.name}: ${pad(branch.open_hour)}.00–${pad(branch.close_hour)}.00`);
       }
-      if (ahead === 0 && hoursUntil(date, start) <= 0) errors.push('Jam mulai sudah lewat');
+      // Walk-in di kasir boleh memakai jam yang sedang berjalan.
+      if (ahead === 0 && hoursUntil(date, start) <= (opts.walkin ? -1 : 0)) errors.push('Jam mulai sudah lewat');
+      const day = dayStatus(branch.id, date);
+      if (day.closed) errors.push(`${branch.name} tutup pada tanggal ini${day.note ? ` (${day.note})` : ''}`);
     }
     if (errors.length) throw new AppError(400, 'Data booking tidak valid', errors);
   }
@@ -191,17 +220,28 @@ function createServices(db, { fetchImpl } = {}) {
     const pastDay = diffDays(now.date, date) < 0;
     const isPast = (h) => pastDay || (date === now.date && hoursUntil(date, h) <= 0);
 
+    const day = dayStatus(b.id, date);
+    const blocks = q.blocksOnDate.all(b.id, date);
+    const peakHours = new Set(hours.filter((h) => isPeak(date, h, b)));
     const courts = q.courtsByBranch.all(b.id).map((c) => ({
       id: c.id, name: c.name, type: c.type,
       price_per_hour: c.price_per_hour, peak_price_per_hour: c.peak_price_per_hour,
       slots: hours.map((h) => {
         const taken = bookings.some((bk) => bk.court_id === c.id && bk.start_hour <= h && bk.end_hour > h);
-        return {
+        const blk = blocks.find((x) => (x.court_id === c.id || x.court_id == null) && x.start_hour <= h && x.end_hour > h);
+        let status = 'available';
+        if (taken) status = 'booked';
+        else if (day.closed) status = 'closed';
+        else if (blk) status = 'blocked';
+        else if (isPast(h)) status = 'past';
+        const slot = {
           hour: h,
-          status: taken ? 'booked' : isPast(h) ? 'past' : 'available',
-          peak: isPeak(date, h),
-          price: isPeak(date, h) ? c.peak_price_per_hour : c.price_per_hour,
+          status,
+          peak: peakHours.has(h),
+          price: peakHours.has(h) ? c.peak_price_per_hour : c.price_per_hour,
         };
+        if (blk && !taken) slot.note = BLOCK_LABEL[blk.kind] || 'diblokir';
+        return slot;
       }),
     }));
 
@@ -209,7 +249,7 @@ function createServices(db, { fetchImpl } = {}) {
       id: c.id, name: c.name, level: c.level, price_per_hour: c.price_per_hour,
       slots: hours.map((h) => {
         let status = 'available';
-        if (!coachWorks(c, date, h, h + 1)) status = 'off';
+        if (day.closed || !coachWorks(c, date, h, h + 1)) status = 'off';
         else if (bookings.some((bk) => bk.coach_id === c.id && bk.start_hour <= h && bk.end_hour > h)) status = 'booked';
         else if (isPast(h)) status = 'past';
         return { hour: h, status };
@@ -221,9 +261,10 @@ function createServices(db, { fetchImpl } = {}) {
     return {
       branch: { id: b.id, slug: b.slug, name: b.name, open_hour: b.open_hour, close_hour: b.close_hour },
       date, hours, courts, coaches,
+      day: { closed: day.closed, holiday: day.holiday, note: day.note },
       occupancy: totalSlots ? Math.round((booked / totalSlots) * 100) : 0,
       // Sidik jari isi jadwal: klien yang memantau cukup menggambar ulang bila nilainya berubah.
-      rev: crypto.createHash('sha1').update(JSON.stringify([now.date, now.hour, bookings])).digest('hex').slice(0, 12),
+      rev: crypto.createHash('sha1').update(JSON.stringify([now.date, now.hour, bookings, blocks.map((x) => x.id), day])).digest('hex').slice(0, 12),
       server_time: new Date().toISOString(),
     };
   }
@@ -260,12 +301,12 @@ function createServices(db, { fetchImpl } = {}) {
    * Hitung rincian harga & validasi ketersediaan. Dipakai untuk preview (quote)
    * maupun saat membuat booking (di dalam transaksi).
    */
-  function buildOrder(input, excludeId = -1) {
+  function buildOrder(input, excludeId = -1, opts = {}) {
     const branch = getBranch(input.branch);
     const date = String(input.date || '');
     const start = Number(input.start_hour);
     const end = Number(input.end_hour);
-    validateSlot(branch, date, start, end);
+    validateSlot(branch, date, start, end, opts);
 
     const errors = [];
     const lines = [];
@@ -282,6 +323,9 @@ function createServices(db, { fetchImpl } = {}) {
       if (!court) errors.push('Lapangan tidak ditemukan di cabang ini');
       else if (q.courtConflict.get(court.id, date, end, start, excludeId)) {
         errors.push(`${court.name} sudah dibooking pada jam tersebut`);
+      } else if (courtBlocked(court, date, start, end)) {
+        const blk = courtBlocked(court, date, start, end);
+        errors.push(`${court.name} tidak tersedia ${pad(blk.start_hour)}.00–${pad(blk.end_hour)}.00 (${BLOCK_LABEL[blk.kind] || 'diblokir'}${blk.reason ? `: ${blk.reason}` : ''})`);
       } else {
         courtAmount = courtPrice(court, date, start, end);
         lines.push({ type: 'court', label: `Sewa ${court.name} (${end - start} jam)`, amount: courtAmount });
@@ -431,7 +475,7 @@ function createServices(db, { fetchImpl } = {}) {
    * sehingga bentrok antar item (lapangan/pelatih/stok alat yang sama) ikut terdeteksi.
    * commit=false → selalu di-rollback (untuk preview harga).
    */
-  function processCart(items, customer, commit) {
+  function processCart(items, customer, commit, opts = {}) {
     if (!Array.isArray(items) || !items.length) throw new AppError(400, 'Keranjang masih kosong');
     if (items.length > config.CART_MAX_ITEMS) throw new AppError(400, `Maksimal ${config.CART_MAX_ITEMS} slot dalam satu pesanan`);
     expireStaleBookings();
@@ -439,14 +483,15 @@ function createServices(db, { fetchImpl } = {}) {
     try {
       let orderId = null;
       if (commit) {
-        orderId = Number(db.prepare(`INSERT INTO orders (code, access_token, customer_name, customer_phone, customer_email, total_amount)
-          VALUES (?,?,?,?,?,0)`).run(generateOrderCode(), token(), customer.name, customer.phone, customer.email).lastInsertRowid);
+        orderId = Number(db.prepare(`INSERT INTO orders (code, access_token, customer_name, customer_phone, customer_email, total_amount, source, created_by)
+          VALUES (?,?,?,?,?,0,?,?)`).run(generateOrderCode(), token(), customer.name, customer.phone, customer.email,
+          opts.walkin ? 'walkin' : 'online', opts.userId || null).lastInsertRowid);
       }
       const results = [];
       let total = 0;
       items.forEach((item, index) => {
         try {
-          const o = buildOrder(item || {});
+          const o = buildOrder(item || {}, -1, opts);
           const bookingId = insertBooking(o, item, customer, orderId);
           total += o.total;
           results.push({
@@ -673,6 +718,7 @@ function createServices(db, { fetchImpl } = {}) {
       const clash = bookings.some((b) =>
         (b.court_id && q.courtConflict.get(b.court_id, b.date, b.end_hour, b.start_hour, b.id))
         || (b.coach_id && q.coachConflict.get(b.coach_id, b.date, b.end_hour, b.start_hour, b.id))
+        || (b.court_id && q.courtBlock.get(b.court_id, b.branch_id, b.date, b.end_hour, b.start_hour))
         || hoursUntil(b.date, b.end_hour) <= 0);
       if (clash || order.status === 'cancelled') {
         const note = `Pembayaran ${rupiah(payment.amount)} diterima setelah pesanan ${order.status === 'cancelled' ? 'dibatalkan' : 'kedaluwarsa'} dan slot tidak bisa dipulihkan — perlu refund.`;
@@ -1043,7 +1089,11 @@ function createServices(db, { fetchImpl } = {}) {
     adminNotifications: (opts) => notifier.list(opts),
     sendDueReminders, startBackground,
     paymentProvider: payments.provider,
-    _internal: { isPeak, courtPrice, normalizePhone, expireStaleBookings, notifier, payments },
+    _internal: {
+      isPeak, courtPrice, normalizePhone, expireStaleBookings, notifier, payments, dayStatus, getBranch,
+      processCart, getOrderRow, orderView, getBookingById, cancelOrderRow, logEvent, validateCustomer, rupiah,
+      notifyOrderCreated, adminSummary, fmtDay,
+    },
   };
 }
 

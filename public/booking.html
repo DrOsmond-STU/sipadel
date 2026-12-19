@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Booking Lapangan — SiPadel</title>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=4">
+  <link rel="stylesheet" href="/css/style.css?v=5">
 </head>
 <body>
 <div class="page-hero">
@@ -83,7 +83,7 @@
   <div><b id="mbar-n">0 booking</b><div class="small" id="mbar-total"></div></div>
   <a href="#keranjang" class="btn btn-primary btn-sm">Lihat keranjang</a>
 </div>
-<script src="/js/common.js?v=4"></script>
+<script src="/js/common.js?v=5"></script>
 <script>
 (async function () {
   const { api, esc, rupiah, hh, fmtDate, addDays, DAYS_SHORT, cart } = SP;
@@ -138,7 +138,9 @@
     const picked = new Set(cart.read().slots.map(cart.key));
     const peakOf = (h) => s.courts[0]?.slots.find((x) => x.hour === h)?.peak;
     const head = `<thead><tr><th class="rowhead">Lapangan</th>${s.hours.map((h) => `<th class="${peakOf(h) ? 'peak' : ''}">${hh(h)}</th>`).join('')}</tr></thead>`;
-    $('grid').innerHTML = `<table class="sched">${head}<tbody>${s.courts.map((c) => `
+    const banner = s.day && s.day.closed ? `<div class="day-banner closed">Cabang tutup pada tanggal ini${s.day.note ? ` — ${esc(s.day.note)}` : ''}. Pilih tanggal lain.</div>`
+      : s.day && s.day.holiday ? `<div class="day-banner holiday">Hari libur${s.day.note ? ` (${esc(s.day.note)})` : ''}: tarif peak berlaku seharian</div>` : '';
+    $('grid').innerHTML = `${banner}<table class="sched">${head}<tbody>${s.courts.map((c) => `
       <tr><th class="rowhead">${esc(c.name)}<small>${c.type === 'indoor' ? 'Indoor' : 'Outdoor'} · ${rupiah(c.price_per_hour)}–${rupiah(c.peak_price_per_hour)}</small></th>
       ${c.slots.map((sl) => {
         const k = cart.key({ branch: state.branch, date: state.date, court_id: c.id, hour: sl.hour });
@@ -151,7 +153,7 @@
           return `<td><button type="button" class="slot available" data-court="${c.id}" data-hour="${sl.hour}" aria-pressed="false"
             title="${esc(c.name)} ${hh(sl.hour)} — ${rupiah(sl.price)}">${Math.round(sl.price / 1000)}rb</button></td>`;
         }
-        return `<td><span class="slot ${sl.status}">${sl.status === 'booked' ? 'Terisi' : '–'}</span></td>`;
+        return `<td><span class="slot ${sl.status}"${sl.note ? ` title="${esc(sl.note)}"` : ''}>${sl.status === 'booked' ? 'Terisi' : sl.status === 'blocked' ? 'Maint.' : sl.status === 'closed' ? 'Tutup' : '–'}</span></td>`;
       }).join('')}</tr>`).join('')}</tbody></table>`;
   }
 

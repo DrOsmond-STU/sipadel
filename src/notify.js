@@ -17,7 +17,8 @@ function createNotifier(db, cfg, { fetchImpl = fetch } = {}) {
   let running = false;
 
   function queue(event, phone, body, refCode) {
-    if (!phone) return null;
+    // Walk-in tanpa nomor HP disimpan sebagai '-': tidak ada yang dikirimi.
+    if (!phone || String(phone).replace(/\D/g, '').length < 8) return null;
     const info = ins.run(event, refCode || null, phone, body, cfg.WA_PROVIDER);
     if (!scheduled) {
       scheduled = true;

@@ -46,6 +46,10 @@ module.exports = {
 
   ADMIN_PASSWORD: env.ADMIN_PASSWORD || 'admin123',
   ADMIN_SESSION_HOURS: 12,
+  /** Password akun contoh back office (manager/kasir/finance) yang dibuat saat mode demo aktif. */
+  DEMO_STAFF_PASSWORD: env.DEMO_STAFF_PASSWORD || 'demo1234',
+  /** Buat akun contoh per peran (mode demo). Set 'false' di produksi. */
+  SEED_DEMO_USERS: env.SEED_DEMO_USERS ? env.SEED_DEMO_USERS !== 'false' : env.SEED_DEMO_BOOKINGS !== 'false',
 
   /** Restoran (F&B): biaya layanan & pajak restoran (PB1) dalam persen. */
   FNB_SERVICE_PCT: Number(env.FNB_SERVICE_PCT ?? 5),

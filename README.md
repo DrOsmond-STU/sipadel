@@ -20,7 +20,7 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 | Variabel | Default | Keterangan |
 |---|---|---|
 | `PORT` | `3000` | Port server |
-| `ADMIN_PASSWORD` | `admin123` | **Wajib diganti** di produksi |
+| `ADMIN_PASSWORD` | `admin123` | Password awal akun owner `admin` (dipakai saat database pertama dibuat). **Wajib diganti** di produksi |
 | `DB_FILE` | `data/sipadel.db` | Lokasi file SQLite |
 | `HOLD_MINUTES` | `30` | Booking belum dibayar hangus setelah N menit |
 | `CANCEL_MIN_HOURS` | `24` | Batas minimal pembatalan booking yang sudah dibayar |
@@ -35,6 +35,8 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 | `RESCHEDULE_MIN_HOURS` | `12` | Reschedule mandiri paling lambat N jam sebelum main |
 | `RESCHEDULE_MAX` | `1` | Maksimal reschedule mandiri per booking |
 | `SEED_DEMO_BOOKINGS` | `true` | Isi booking contoh 7 hari ke depan saat database baru (+ pesanan restoran contoh hari ini) |
+| `SEED_DEMO_USERS` | ikut `SEED_DEMO_BOOKINGS` | Buat akun contoh tiap peran (lihat tabel peran). Set `false` di produksi |
+| `DEMO_STAFF_PASSWORD` | `demo1234` | Password akun contoh tersebut |
 | `FNB_SERVICE_PCT` | `5` | Biaya layanan restoran (% dari subtotal) |
 | `FNB_TAX_PCT` | `10` | Pajak restoran / PB1 (% dari subtotal + biaya layanan) |
 
@@ -53,7 +55,7 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 | `/pelatih` | Profil pelatih + cek ketersediaan |
 | `/restoran?c=kemang` | Menu restoran per cabang, keranjang, pesan makan di tempat / bawa pulang / antar ke lapangan |
 | `/cek-booking` | Cari pesanan (`OR…`), booking (`SP…`) atau pesanan restoran (`FB…`) dengan kode + no. HP |
-| `/admin` | Dashboard: KPI, okupansi, daftar booking, papan dapur F&B, stok menu, **check-in e-tiket**, **log WhatsApp** |
+| `/admin` | **Back office** (login per pengguna): dashboard, kalender & walk-in, booking, transaksi & refund, check-in, restoran, master lapangan & tarif, hari libur/tutup, blokir jadwal, laporan pendapatan & okupansi, laporan keuangan, pengguna & peran, log aktivitas |
 
 ## Aturan bisnis yang sudah diterapkan
 
@@ -88,6 +90,36 @@ Dashboard admin: `http://localhost:3000/admin` — password default `admin123`.
 - **Menu habis**: admin mematikan menu di tab *Stok Menu*; menu tersebut tidak bisa dipesan.
 - Admin: papan dapur (3 kolom, auto-refresh 30 detik), daftar pesanan, tandai lunas, KPI & menu terlaris.
 
+## Back office (admin & kasir)
+
+### Peran & hak akses
+
+| Peran | Cakupan | Akses |
+|---|---|---|
+| Owner | Semua cabang | Semua fitur, termasuk kelola pengguna |
+| Manajer cabang | Satu cabang | Operasional, master lapangan & tarif, kalender, blokir, refund, laporan & keuangan cabangnya |
+| Kasir | Satu cabang | Dashboard, kalender, walk-in, booking (tandai lunas/selesai/batal), transaksi, check-in, restoran, stok menu, WhatsApp |
+| Finance | Semua cabang | Laporan pendapatan, laporan keuangan, jurnal manual, refund, log aktivitas |
+
+Akun pertama: `admin` / `ADMIN_PASSWORD`. Mode demo menambah `manager.kemang`, `kasir.kemang`, `kasir.pik`, `finance` (password `DEMO_STAFF_PASSWORD`). **Nonaktifkan atau ganti password akun contoh sebelum dipakai sungguhan.** Setiap perubahan oleh staf tercatat di *Log aktivitas*.
+
+### Fitur
+
+- **Master lapangan & tarif**: tambah/ubah lapangan, tarif normal & peak per jam, jam buka-tutup, jam mulai peak, akhir pekan peak atau tidak, tarif pelatih, tarif & stok peralatan. Lapangan yang masih punya booking mendatang tidak bisa dinonaktifkan.
+- **Kalender & walk-in**: papan harian per lapangan × jam (booking, status bayar, check-in, blokir) dan tampilan bulanan (jumlah booking, okupansi, libur). Ketuk slot kosong → walk-in: nama wajib, no. HP opsional, bayar tunai/EDC/QRIS kasir/transfer atau tagih nanti. Walk-in boleh untuk jam yang sedang berjalan.
+- **Hari libur & tutup**: hari libur = tarif peak seharian; hari tutup = semua slot "Tutup", booking ditolak. Bisa untuk semua cabang atau satu cabang; booking yang terdampak ditampilkan.
+- **Blokir jadwal / maintenance**: per lapangan atau seluruh cabang, jenis maintenance/event/sewa privat, bisa berulang mingguan. Ditolak bila bentrok booking aktif. Tampil di jadwal publik sebagai "Maint.".
+- **Transaksi & status**: semua pesanan booking (online & walk-in), booking lama, dan pesanan restoran dengan filter periode/jenis/status/sumber. Detail berisi pembayaran, refund, riwayat; aksi terima bayar di kasir, batalkan, dan **catat refund** (daftar "Perlu refund" otomatis: pesanan lunas yang dibatalkan dan pembayaran yang masuk setelah pesanan hangus).
+- **Laporan pendapatan & okupansi**: per cabang dan total, pendapatan lapangan/pelatih/alat/F&B, refund, bersih, okupansi (kapasitas = lapangan aktif × jam buka − hari tutup − jam diblokir), grafik harian, okupansi per jam, per lapangan, sumber online vs walk-in, metode bayar, ekspor CSV.
+
+### Laporan keuangan (per cabang & konsolidasi)
+
+- Buku besar per cabang dengan bagan akun (kas, bank & payment gateway, persediaan, aset tetap, hutang PB1, titipan pelanggan, modal, pendapatan per layanan, refund, HPP, beban operasional).
+- **Jurnal otomatis basis kas** dari transaksi lunas: booking (Dr kas/bank, Cr pendapatan lapangan/pelatih/alat), restoran (Cr pendapatan F&B, service charge, hutang PB1), pembayaran yang masuk setelah pesanan hangus (Cr titipan pelanggan), refund. Pembayaran tunai/kasir masuk *Kas Tunai*, lainnya *Bank & Payment Gateway*.
+- **Jurnal manual** untuk gaji, listrik, sewa, pembelian aset, HPP/stock opname, setoran modal.
+- Laporan: **Laba rugi**, **Neraca** (dengan cek seimbang), **Arus kas** (metode langsung, dicocokkan dengan saldo kas), **Neraca saldo**, **Jurnal umum**; kolom per cabang + **Konsolidasi**. Tidak ada transaksi antar-cabang sehingga konsolidasi = penjumlahan cabang (tanpa eliminasi). Ekspor CSV & cetak.
+- Mode demo mengisi saldo awal tahun, ringkasan penjualan 2 bulan sebelumnya, dan beban bulanan (ditandai "data contoh"; bisa dihapus dari menu Jurnal umum).
+
 ## Struktur
 
 ```
@@ -95,10 +127,12 @@ server.js            entry point
 src/app.js           route Express (API publik & admin)
 src/services.js      logika bisnis: harga, ketersediaan, booking
 src/fnb.js           logika restoran: menu, pesanan, status dapur
+src/backoffice.js    back office: peran, master, kalender, blokir, walk-in, transaksi, laporan
+src/accounting.js    buku besar, jurnal otomatis, laba rugi, neraca, arus kas
 src/db.js            skema SQLite
 src/seed.js          data contoh cabang/lapangan/menu/pelatih/peralatan
 public/              frontend (HTML + CSS + JS tanpa build step)
-test/api.test.js     test API (node:test)
+test/*.test.js       test API (node:test)
 ```
 
 > Semua data cabang, alamat, harga, dan pelatih adalah **contoh fiktif** — ganti di `src/seed.js` atau lewat database.

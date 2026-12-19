@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jadwal Lapangan — SiPadel</title>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=4">
+  <link rel="stylesheet" href="/css/style.css?v=5">
 </head>
 <body>
 <div class="page-hero">
@@ -33,6 +33,7 @@
       <span><i class="l-picked"></i>Di keranjang</span>
       <span><i class="l-booked"></i>Sudah dibooking</span>
       <span><i class="l-past"></i>Sudah lewat</span>
+      <span><i class="l-blocked"></i>Maintenance / event</span>
       <span style="color:var(--warn);font-weight:700">● Jam peak</span>
     </div>
     <div class="sched-wrap" id="courts"></div>
@@ -50,7 +51,7 @@
   <div><b id="cb-count">0 booking</b><span class="small" id="cb-total"></span></div>
   <a class="btn btn-primary" href="/booking#keranjang">Lihat keranjang</a>
 </div>
-<script src="/js/common.js?v=4"></script>
+<script src="/js/common.js?v=5"></script>
 <script>
 (async function () {
   const { api, esc, rupiah, hh, fmtDate, addDays, DAYS_SHORT } = SP;
@@ -85,7 +86,9 @@
     const s = sched;
     const courtsEl = document.getElementById('courts');
     const coachesEl = document.getElementById('coaches');
-    document.getElementById('occ').innerHTML = `<b>${esc(s.branch.name)}</b> · ${fmtDate(date)} · keterisian lapangan <b>${s.occupancy}%</b>`;
+    document.getElementById('occ').innerHTML = `<b>${esc(s.branch.name)}</b> · ${fmtDate(date)} · keterisian lapangan <b>${s.occupancy}%</b>`
+      + (s.day && s.day.closed ? `<div class="day-banner closed">Cabang tutup hari ini${s.day.note ? ` — ${esc(s.day.note)}` : ''}</div>`
+        : s.day && s.day.holiday ? `<div class="day-banner holiday">Hari libur${s.day.note ? ` (${esc(s.day.note)})` : ''}: tarif peak berlaku seharian</div>` : '');
     const peakOf = (h) => s.courts[0]?.slots.find((x) => x.hour === h)?.peak;
     const head = `<thead><tr><th class="rowhead">Lapangan</th>${s.hours.map((h) => `<th class="${peakOf(h) ? 'peak' : ''}">${hh(h)}</th>`).join('')}</tr></thead>`;
     courtsEl.innerHTML = `<table class="sched">${head}<tbody>${s.courts.map((c) => `
@@ -97,7 +100,7 @@
           return `<td><button type="button" class="slot ${inCart ? 'picked' : 'available'}" aria-pressed="${inCart}" data-court="${c.id}" data-hour="${sl.hour}" data-price="${sl.price}" data-name="${esc(c.name)}"
             title="${esc(c.name)} ${hh(sl.hour)} — ${rupiah(sl.price)}">${inCart ? '✓' : Math.round(sl.price / 1000) + 'rb'}</button></td>`;
         }
-        return `<td><span class="slot ${sl.status}${inCart ? ' clash' : ''}">${sl.status === 'booked' ? 'Terisi' : '–'}</span></td>`;
+        return `<td><span class="slot ${sl.status}${inCart ? ' clash' : ''}"${sl.note ? ` title="${esc(sl.note)}"` : ''}>${sl.status === 'booked' ? 'Terisi' : sl.status === 'blocked' ? 'Maint.' : sl.status === 'closed' ? 'Tutup' : '–'}</span></td>`;
       }).join('')}</tr>`).join('')}</tbody></table>`;
 
     coachesEl.innerHTML = `<table class="sched"><thead><tr><th class="rowhead">Pelatih</th>${s.hours.map((h) => `<th>${hh(h)}</th>`).join('')}</tr></thead><tbody>${s.coaches.map((c) => `
