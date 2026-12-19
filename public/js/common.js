@@ -12,7 +12,7 @@
     ['/cek-booking', 'Cek Pesanan'],
   ];
 
-  const LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#0d1110" stroke-width="2.2" stroke-linecap="round"><ellipse cx="10" cy="9" rx="6.5" ry="7"/><path d="M14.5 14 20 20"/><circle cx="19" cy="6" r="1.8" fill="#0d1110" stroke="none"/></svg>';
+  const LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><ellipse cx="10" cy="9" rx="6.5" ry="7"/><path d="M14.5 14 20 20"/><circle cx="19" cy="6" r="1.8" fill="#E6F04A" stroke="none"/></svg>';
 
   function esc(v) {
     return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -183,7 +183,7 @@
       <div class="container">
         <div class="cols">
           <div>
-            <a href="/" class="brand" style="color:#fff"><span class="logo">${LOGO}</span><span>Si<b style="color:var(--accent)">Padel</b></span></a>
+            <a href="/" class="brand" style="color:#fff"><span class="logo">${LOGO}</span><span>Si<b style="color:#CFE0FF">Padel</b></span></a>
             <p style="margin-top:1rem">Sistem Informasi Padel — booking lapangan, sewa peralatan, pelatih, dan restoran dalam satu tempat.</p>
           </div>
           <div><h4>Layanan</h4>
@@ -197,7 +197,6 @@
             <a href="mailto:halo@sipadel.id">halo@sipadel.id</a><a href="/cabang">Lihat kontak tiap cabang</a>
             <a href="/admin">Login Admin</a></div>
         </div>
-        <div class="wordmark" aria-hidden="true">Si<b>Padel</b></div>
         <div class="copy">© ${new Date().getFullYear()} SiPadel. Data cabang, harga & pelatih pada aplikasi ini adalah contoh.</div>
       </div>`;
     document.body.appendChild(footer);
